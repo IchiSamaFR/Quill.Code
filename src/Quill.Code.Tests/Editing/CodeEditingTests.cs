@@ -163,6 +163,20 @@ public sealed class CodeEditingTests
         Assert.Null(CodeEditing.MoveLines("a", TextSelection.Caret(0), up: true));
     }
 
+    [Fact]
+    public void MoveLines_SelectionEndingAtNextLineStart_StaysInDocument()
+    {
+        const string text = "a\nb\nc";
+        var selection = new TextSelection(2, 4); // "b\n" : fin au debut de la derniere ligne
+
+        var down = CodeEditing.MoveLines(text, selection, up: false)!;
+        Assert.Equal("a\nc\nb", down.Apply(text));
+        Assert.Equal((4, 5), (down.Selection.Anchor, down.Selection.Active));
+
+        var up = CodeEditing.MoveLines(text, new TextSelection(4, 5), up: true)!;
+        Assert.Equal("a\nc\nb", up.Apply(text));
+    }
+
     [Theory]
     [InlineData("    ab", 6, 4)]
     [InlineData("    ab", 4, 0)]

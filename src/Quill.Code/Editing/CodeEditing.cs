@@ -319,8 +319,9 @@ public static class CodeEditing
             var separator = text[previousEnd..first];
             var shift = -(previous.Length + separator.Length);
 
+            var movedEnd = previousStart + block.Length;
             return EditResult.Replace(previousStart, last - previousStart, block + separator + previous,
-                new TextSelection(selection.Anchor + shift, selection.Active + shift));
+                new TextSelection(MovePosition(selection.Anchor, last, shift, movedEnd), MovePosition(selection.Active, last, shift, movedEnd)));
         }
 
         if (last >= text.Length)
@@ -332,9 +333,14 @@ public static class CodeEditing
         var nextSeparator = text[last..nextStart];
         var delta = nextLine.Length + nextSeparator.Length;
 
+        var newEnd = first + delta + block.Length;
         return EditResult.Replace(first, nextEnd - first, nextLine + nextSeparator + block,
-            new TextSelection(selection.Anchor + delta, selection.Active + delta));
+            new TextSelection(MovePosition(selection.Anchor, last, delta, newEnd), MovePosition(selection.Active, last, delta, newEnd)));
     }
+
+    /// <summary>Shifts a position with the moved block; one past its last line (selection ending at the next line start) stays at the block end.</summary>
+    private static int MovePosition(int position, int blockEnd, int shift, int movedBlockEnd)
+        => position > blockEnd ? movedBlockEnd : position + shift;
 
     /// <summary>Home: first non-whitespace character of the line, then start of line if already there.</summary>
     public static int SmartHomePosition(string text, int caret)
