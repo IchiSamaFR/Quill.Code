@@ -1,0 +1,16 @@
+<Project>
+	<!-- Dependencies between Quill packages: a package packed as X.Y.Z depends on its sibling packages >= X.Y.0 (instead of >= X.Y.Z),
+	     so any patch of one package works with any patch of another within the same minor version.
+	     Pre-release versions (X.Y.Z-suffix) keep the exact version as lower bound.
+	     Relies on the NuGet pack item _ProjectReferencesWithVersions (ProjectVersion metadata), filled by _GetProjectReferenceVersions. -->
+	<Target Name="QuillSiblingDependencyVersion" AfterTargets="_GetProjectReferenceVersions" Condition="'$(IsPackable)' == 'true'">
+		<PropertyGroup>
+			<_QuillDependencyVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(PackageVersion)', '^(\d+)\.(\d+)\.\d+$', '$1.$2.0'))</_QuillDependencyVersion>
+		</PropertyGroup>
+		<ItemGroup>
+			<_ProjectReferencesWithVersions Condition="'%(_ProjectReferencesWithVersions.ProjectVersion)' == '$(PackageVersion)'">
+				<ProjectVersion>$(_QuillDependencyVersion)</ProjectVersion>
+			</_ProjectReferencesWithVersions>
+		</ItemGroup>
+	</Target>
+</Project>

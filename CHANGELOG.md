@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions [SemV
 
 ## [Unreleased]
 
+### Changed
+- NuGet dependencies between Quill packages now use the minor version as lower bound (`QuillCode.CSharp.Linq` 2.0.1 depends on `QuillCode.CSharp` >= 2.0.0, not >= 2.0.1): patches of the same minor version are interchangeable (`src/Directory.Build.targets`).
+
 ### Added
 - `LinqLanguageOptions.ScriptAssemblies` and `LinqQueryExecutor(provider, scriptAssemblies)`: assembly files declared by the query text (e.g. NuGet packages of a `//#:package` directive), resolved by the host. Referenced by the editor (completion, diagnostics) and loaded in memory at execution; one C# service per resolver instance, shared by the editor and the execution.
 - `Quill.Code.Demo`: WPF demo application (not packaged, `src/Quill.Code.Demo.slnx` solution). A RichTextBox wired to Quill — highlighting, completion, hover, diagnostics — on a fake SQLite database recreated at startup (SQL and LINQ runnable) and on fictitious SQL Server, MySQL, PostgreSQL and Oracle catalogs (editor only, one dialect each).
