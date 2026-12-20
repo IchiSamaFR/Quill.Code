@@ -18,4 +18,11 @@ public sealed record LinqLanguageOptions
 
     /// <summary>Parameters provided at execution, usable by name (without @); only names and types matter here.</summary>
     public IReadOnlyList<QueryParameter> Parameters { get; init; } = [];
+
+    /// <summary>
+    /// Assembly files declared by the query text (e.g. packages of a <c>//#:package</c> directive), resolved by the host;
+    /// null: none. Called on every request: answer from a cache, without network. Pass the same instance to
+    /// <see cref="LinqQueryExecutor"/>: the editor and the execution share one C# service per delegate.
+    /// </summary>
+    public Func<string, IReadOnlyList<string>>? ScriptAssemblies { get; init; }
 }

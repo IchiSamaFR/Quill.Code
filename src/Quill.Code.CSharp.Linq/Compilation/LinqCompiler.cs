@@ -6,6 +6,7 @@ using Quill.Code.CSharp.Linq.Execution;
 using Quill.Code.CSharp.Linq.Modeling;
 using Quill.Code.Execution;
 using Quill.Code.Scripting;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -23,17 +24,23 @@ namespace Quill.Code.CSharp.Linq.Compilation;
 [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "In-memory compilation, no AOT: compilation and reflection are intended.")]
 internal static class LinqCompiler
 {
-    // One service per compiled QueryGlobals (released with it): references, context and parameters do not change from one
-    // keystroke to the next nor from one execution to the next (values are set at execution), Roslyn reuses its compilation.
-    private static readonly ConditionalWeakTable<LinqParametersAssembly, CSharpLanguageService> Services = new();
+    // One service per compiled QueryGlobals (released with it) and per script assembly resolver: references, context and
+    // parameters do not change from one keystroke to the next nor from one execution to the next (values are set at
+    // execution), Roslyn reuses its compilation.
+    private static readonly ConditionalWeakTable<LinqParametersAssembly, ConcurrentDictionary<object, CSharpLanguageService>> Services = new();
+
+    // Key of the services without a resolver (a dictionary key cannot be null).
+    private static readonly object WithoutScriptAssemblies = new();
 
     /// <summary>C# service (Quill) shared by the editor and the execution: the query is native C#.</summary>
     /// <param name="parameters">Compiled QueryGlobals: DbContext of the connection (or C# only) and query parameters.</param>
-    public static CSharpLanguageService GetLanguageService(LinqParametersAssembly parameters)
+    /// <param name="scriptAssemblies">Assembly files declared by the query text (packages); null: none.</param>
+    public static CSharpLanguageService GetLanguageService(LinqParametersAssembly parameters, Func<string, IReadOnlyList<string>>? scriptAssemblies = null)
     {
         ArgumentNullException.ThrowIfNull(parameters);
 
-        return Services.GetValue(parameters, CreateLanguageService);
+        return Services.GetValue(parameters, static _ => new())
+            .GetOrAdd(scriptAssemblies ?? WithoutScriptAssemblies, _ => CreateLanguageService(parameters, scriptAssemblies));
     }
 
     /// <summary>Compiles and loads the generated model; throws <see cref="LinqCompilationException"/> on failure.</summary>
@@ -125,13 +132,14 @@ internal static class LinqCompiler
     /// running it; errors are in the result, not thrown.
     /// </summary>
     /// <param name="log">Receives the query's Log.* (Quill script runtime).</param>
-    public static Task<CSharpCompilationResult> CompileQueryAsync(LinqParametersAssembly parameters, string query, Action<LogEntry>? log = null, CancellationToken cancellationToken = default)
+    /// <param name="scriptAssemblies">Assembly files declared by the query text (packages); null: none.</param>
+    public static Task<CSharpCompilationResult> CompileQueryAsync(LinqParametersAssembly parameters, string query, Action<LogEntry>? log = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(query);
 
         // The editor's very project (references, generated context, parameters): what is underlined is what fails.
-        return GetLanguageService(parameters).CompileAsync(query, QueryOptions(parameters, log), cancellationToken);
+        return GetLanguageService(parameters, scriptAssemblies).CompileAsync(query, QueryOptions(parameters, query, log, scriptAssemblies), cancellationToken);
     }
 
     /// <summary>
@@ -141,9 +149,10 @@ internal static class LinqCompiler
     /// EF query and the Log.* go through <see cref="RunOptions.Log"/>.
     /// </summary>
     /// <param name="values">Parameter values, by name; a missing parameter is null.</param>
+    /// <param name="scriptAssemblies">Assembly files declared by the query text (packages); null: none.</param>
     /// <exception cref="CSharpCompilationException">The query does not compile; nothing was run.</exception>
     /// <exception cref="LinqCompilationException">A parameter value does not fit its type; nothing was run.</exception>
-    public static Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values = null, CancellationToken cancellationToken = default)
+    public static Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -155,7 +164,7 @@ internal static class LinqCompiler
                 options.Log?.Invoke(new LogEntry(LogLevel.Information, $"{resultSet.Title}: generated SQL:{Environment.NewLine}{sql}"));
 
             options.Data?.Invoke(resultSet);
-        }), values, options, cancellationToken);
+        }), values, options, scriptAssemblies, cancellationToken);
     }
 
     /// <summary>
@@ -164,13 +173,14 @@ internal static class LinqCompiler
     /// <see cref="RunOptions.Log"/>.
     /// </summary>
     /// <param name="values">Parameter values, by name; a missing parameter is null.</param>
+    /// <param name="scriptAssemblies">Assembly files declared by the query text (packages); null: none.</param>
     /// <exception cref="CSharpCompilationException">The query does not compile; nothing was run.</exception>
     /// <exception cref="LinqCompilationException">A parameter value does not fit its type; nothing was run.</exception>
     /// <exception cref="CSharpRunAbandonedException">
     /// Cancellation: control returns immediately, the script finishes in the background. An exception from the script is
     /// rethrown as is.
     /// </exception>
-    public static async Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, Action<object?, string?>? dump, IReadOnlyList<LinqParameter>? values = null, RunOptions? options = null, CancellationToken cancellationToken = default)
+    public static async Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, Action<object?, string?>? dump, IReadOnlyList<LinqParameter>? values = null, RunOptions? options = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(query);
@@ -200,7 +210,7 @@ internal static class LinqCompiler
         foreach (var (property, value) in converted)
             property.SetValue(null, value);
 
-        await GetLanguageService(parameters).RunAsync(query, QueryOptions(parameters, options?.Log), cancellationToken);
+        await GetLanguageService(parameters, scriptAssemblies).RunAsync(query, QueryOptions(parameters, query, options?.Log, scriptAssemblies), cancellationToken);
     }
 
     /// <summary>EF context of the model on a connection string of its engine.</summary>
@@ -217,10 +227,14 @@ internal static class LinqCompiler
         return (DbContext)Activator.CreateInstance(model.ContextType, builder.Options)!;
     }
 
-    /// <summary>Options of a query: model and parameters served as is (EF caches its types), the rest comes from the runtime.</summary>
-    private static CSharpCompileOptions QueryOptions(LinqParametersAssembly parameters, Action<LogEntry>? log) => new()
+    /// <summary>
+    /// Options of a query: model and parameters served as is (EF caches its types), assemblies declared by the query from
+    /// their files, the rest from the runtime.
+    /// </summary>
+    private static CSharpCompileOptions QueryOptions(LinqParametersAssembly parameters, string query, Action<LogEntry>? log, Func<string, IReadOnlyList<string>>? scriptAssemblies) => new()
     {
         AssemblyName = $"LinqQuery_{Guid.NewGuid():N}",
+        AssemblyFiles = scriptAssemblies?.Invoke(query) ?? [],
         ResolveAssembly = name => AssemblyName.ReferenceMatchesDefinition(name, parameters.Assembly.GetName())
             ? parameters.Assembly
             : ResolveModel(parameters.Model, name),
@@ -231,7 +245,7 @@ internal static class LinqCompiler
         => model is not null && AssemblyName.ReferenceMatchesDefinition(name, model.Assembly.GetName()) ? model.Assembly : null;
 
     /// <summary>Project created by Quill on first use: declaring it costs nothing.</summary>
-    private static CSharpLanguageService CreateLanguageService(LinqParametersAssembly parameters)
+    private static CSharpLanguageService CreateLanguageService(LinqParametersAssembly parameters, Func<string, IReadOnlyList<string>>? scriptAssemblies)
     {
         return new(() => new CSharpLanguageOptions
         {
@@ -247,6 +261,9 @@ internal static class LinqCompiler
             {
                 [LinqQueryConstants.GlobalUsings] = LinqQuerySource.BuildGlobalUsings(parameters.Model?.Model),
             },
+
+            // Packages of the query: the same file gives the same reference instance, Roslyn keeps its compilation.
+            TextReferences = scriptAssemblies is null ? null : text => scriptAssemblies(text).Select(CSharpReferences.FromFile),
 
             // Without a DbContext, tables do not exist: only syntax errors make sense.
             IncludeSemanticDiagnostics = parameters.Model is not null,

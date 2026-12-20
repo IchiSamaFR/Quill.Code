@@ -19,12 +19,14 @@ public sealed class LinqLanguageService : ICodeLanguageService
     private readonly ILinqDatabaseProvider? _provider;
     private readonly Func<CancellationToken, Task<SqlDatabaseSchema?>>? _schema;
     private readonly IReadOnlyList<LinqParameter> _parameters;
+    private readonly Func<string, IReadOnlyList<string>>? _scriptAssemblies;
 
     /// <summary>Service of an editor; <paramref name="options"/> null: C# only, no parameters.</summary>
     public LinqLanguageService(LinqLanguageOptions? options = null)
     {
         _provider = options?.Provider;
         _schema = options?.Schema;
+        _scriptAssemblies = options?.ScriptAssemblies;
 
         // Without the values: the Roslyn service stays the same from one value to another.
         _parameters = [.. (options?.Parameters ?? []).Select(p => LinqParameter.From(p) with { Value = null })];
@@ -75,7 +77,7 @@ public sealed class LinqLanguageService : ICodeLanguageService
     }
 
     private async Task<CSharpLanguageService> GetServiceAsync(CancellationToken cancellationToken)
-        => await LinqContexts.GetLanguageServiceAsync(_provider, await TryGetSchemaAsync(cancellationToken).ConfigureAwait(false), _parameters, cancellationToken).ConfigureAwait(false);
+        => await LinqContexts.GetLanguageServiceAsync(_provider, await TryGetSchemaAsync(cancellationToken).ConfigureAwait(false), _parameters, _scriptAssemblies, cancellationToken).ConfigureAwait(false);
 
     /// <summary>Database structure, or null: unreachable database, closed connection...</summary>
     private async Task<SqlDatabaseSchema?> TryGetSchemaAsync(CancellationToken cancellationToken)

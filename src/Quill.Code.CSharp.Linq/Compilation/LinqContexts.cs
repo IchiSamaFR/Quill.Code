@@ -74,7 +74,8 @@ internal static class LinqContexts
     /// <param name="provider">Database engine; null: C# only.</param>
     /// <param name="schema">Database structure; null: C# only (no connection, unreachable database).</param>
     /// <param name="parameters">Query parameters, used by the script as variables; null: none.</param>
-    public static async Task<CSharpLanguageService> GetLanguageServiceAsync(ILinqDatabaseProvider? provider, SqlDatabaseSchema? schema, IReadOnlyList<LinqParameter>? parameters = null, CancellationToken cancellationToken = default)
+    /// <param name="scriptAssemblies">Assembly files declared by the query text; null: none.</param>
+    public static async Task<CSharpLanguageService> GetLanguageServiceAsync(ILinqDatabaseProvider? provider, SqlDatabaseSchema? schema, IReadOnlyList<LinqParameter>? parameters = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
     {
         var model = await TryGetModelAsync(provider, schema, cancellationToken).ConfigureAwait(false);
 
@@ -89,7 +90,7 @@ internal static class LinqContexts
             globals = await GetParametersAsync(model, [], cancellationToken).ConfigureAwait(false);
         }
 
-        return LinqCompiler.GetLanguageService(globals);
+        return LinqCompiler.GetLanguageService(globals, scriptAssemblies);
     }
 
     /// <summary>DbContext of the database, or null: analysis falls back to C# only.</summary>

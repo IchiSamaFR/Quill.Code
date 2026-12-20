@@ -22,12 +22,17 @@ namespace Quill.Code.CSharp.Linq;
 public sealed class LinqQueryExecutor
 {
     private readonly ILinqDatabaseProvider _provider;
+    private readonly Func<string, IReadOnlyList<string>>? _scriptAssemblies;
 
     /// <summary>LINQ executor on the engine of <paramref name="provider"/> (same instance as the editor: same compiled DbContext).</summary>
-    public LinqQueryExecutor(ILinqDatabaseProvider provider)
+    /// <param name="scriptAssemblies">
+    /// Assembly files declared by the query text (packages), as <see cref="LinqLanguageOptions.ScriptAssemblies"/>; null: none.
+    /// </param>
+    public LinqQueryExecutor(ILinqDatabaseProvider provider, Func<string, IReadOnlyList<string>>? scriptAssemblies = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         _provider = provider;
+        _scriptAssemblies = scriptAssemblies;
     }
 
     /// <summary>
@@ -187,14 +192,14 @@ public sealed class LinqQueryExecutor
     /// (<see cref="CSharpRunAbandonedException"/>) and its assembly is only unloaded when it actually ends.
     /// </summary>
     /// <param name="values">Parameter values, set in QueryGlobals; null: none.</param>
-    private static async Task RunScriptAsync(LinqParametersAssembly globals, string query, string connectionString, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values, CancellationToken cancellationToken)
+    private async Task RunScriptAsync(LinqParametersAssembly globals, string query, string connectionString, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values, CancellationToken cancellationToken)
     {
         var context = LinqCompiler.CreateContext(globals.Model!, connectionString);
         var isAbandoned = false;
 
         try
         {
-            await LinqCompiler.RunAsync(globals, query, context, options, maxRows, values, cancellationToken).ConfigureAwait(false);
+            await LinqCompiler.RunAsync(globals, query, context, options, maxRows, values, _scriptAssemblies, cancellationToken).ConfigureAwait(false);
         }
         catch (CSharpRunAbandonedException)
         {
