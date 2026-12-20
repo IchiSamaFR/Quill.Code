@@ -4,6 +4,7 @@ using Quill.Code.Constants;
 using Quill.Code.CSharp.Linq.Compilation;
 using Quill.Code.CSharp.Linq.Constants;
 using Quill.Code.CSharp.Linq.Execution;
+using Quill.Code.Editing;
 using Quill.Data.Sql;
 
 namespace Quill.Code.CSharp.Linq;
@@ -16,6 +17,9 @@ namespace Quill.Code.CSharp.Linq;
 /// </summary>
 public sealed class LinqLanguageService : ICodeLanguageService
 {
+    // Formatting needs neither the database nor the DbContext: a C# service whose project is never created.
+    private static readonly CSharpLanguageService Formatter = new();
+
     private readonly ILinqDatabaseProvider? _provider;
     private readonly Func<CancellationToken, Task<SqlDatabaseSchema?>>? _schema;
     private readonly IReadOnlyList<LinqParameter> _parameters;
@@ -57,6 +61,10 @@ public sealed class LinqLanguageService : ICodeLanguageService
     /// <inheritdoc/>
     public async Task<SignatureHelpInfo?> GetSignatureHelpAsync(string code, int position, CancellationToken cancellationToken = default)
         => await (await GetServiceAsync(cancellationToken).ConfigureAwait(false)).GetSignatureHelpAsync(code, position, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Roslyn formatter, without reading the database structure.</summary>
+    public Task<string> FormatAsync(string code, CodeEditingOptions? options = null, CancellationToken cancellationToken = default)
+        => Formatter.FormatAsync(code, options, cancellationToken);
 
     /// <summary>
     /// Roslyn MEF composition (1 to 2 s), completion JIT and compilation of the generated DbContext, done before the

@@ -100,6 +100,12 @@ catch (CSharpCompilationException ex)
 
 Positions received and returned are always those of the editor text.
 
+Every language service formats a whole document (`ICodeFormatting`): indentation and line break come from `CodeEditingOptions`.
+
+```csharp
+var formatted = await language.FormatAsync(code, new CodeEditingOptions { IndentSize = 4, UseTabs = false });
+```
+
 Sources added on the fly (e.g. a helper class): visible to completion and analysis, compiled with the text.
 
 ```csharp

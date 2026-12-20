@@ -16,16 +16,19 @@ namespace Quill.Code.CSharp.Roslyn;
 internal static class RoslynHost
 {
     // Completion, hover and signature services: in the Features assemblies, missing from the defaults depending on the host.
-    private static readonly Lazy<AdhocWorkspace> Workspace = new(() => new AdhocWorkspace(MefHostServices.Create(
+    private static readonly Lazy<AdhocWorkspace> LazyWorkspace = new(() => new AdhocWorkspace(MefHostServices.Create(
         MefHostServices.DefaultAssemblies
             .Concat([typeof(RoslynCompletion.CompletionService).Assembly, Assembly.Load("Microsoft.CodeAnalysis.CSharp.Features")])
             .Distinct())));
+
+    /// <summary>Workspace of the MEF composition (language services, formatter); never modified.</summary>
+    public static Workspace Workspace => LazyWorkspace.Value;
 
     /// <summary>Project described by <paramref name="options"/> and empty document that will receive the editor text.</summary>
     public static (Project Project, DocumentId DocumentId) CreateProject(CSharpLanguageOptions options)
     {
         var projectId = ProjectId.CreateNewId(options.Name);
-        var solution = Workspace.Value.CurrentSolution.AddProject(ProjectInfo.Create(
+        var solution = LazyWorkspace.Value.CurrentSolution.AddProject(ProjectInfo.Create(
             projectId,
             VersionStamp.Create(),
             options.Name,

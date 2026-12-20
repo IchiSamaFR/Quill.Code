@@ -4,11 +4,12 @@ using Quill.Code.CSharp.Compilation;
 using Quill.Code.CSharp.Features;
 using Quill.Code.CSharp.Roslyn;
 using Quill.Code.Constants;
+using Quill.Code.Editing;
 
 namespace Quill.Code.CSharp;
 
 /// <summary>
-/// C# editor services provided by Roslyn (completion, diagnostics, hover, signatures) and compilation, on a
+/// C# editor services provided by Roslyn (completion, diagnostics, hover, signatures, formatting) and compilation, on a
 /// project owned by the service, created on first request. Positions received and returned are those of the editor text.
 /// </summary>
 /// <remarks>
@@ -88,6 +89,16 @@ public sealed class CSharpLanguageService : ICodeLanguageService
     /// <inheritdoc />
     public Task<SignatureHelpInfo?> GetSignatureHelpAsync(string code, int position, CancellationToken cancellationToken = default)
         => OnThreadPoolAsync(code, (document, token) => CSharpSignatureHelpEngine.GetSignatureHelpAsync(document, position, token), cancellationToken);
+
+    /// <summary>
+    /// Roslyn formatter on the text alone (the project is not created): indentation, braces and spacing; comments,
+    /// directives and long lines kept as written.
+    /// </summary>
+    public Task<string> FormatAsync(string code, CodeEditingOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return Task.Run(() => CSharpFormattingEngine.Format(code, options ?? new CodeEditingOptions(), cancellationToken), cancellationToken);
+    }
 
     /// <summary>
     /// Compiles <paramref name="code"/> in the service's project (same references, options and sources as the editor),
