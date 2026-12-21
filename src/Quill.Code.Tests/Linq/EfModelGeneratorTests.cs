@@ -95,6 +95,18 @@ public class EfModelGeneratorTests
         Assert.Contains("[AspNetUsers]", users.ToQueryString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ForeignKey_GivesNavigationsOnBothSides()
+    {
+        using var context = CreateContext();
+        var lesson = context.Model.FindEntityType($"{EfModelConstants.GeneratedNamespace}.Classe")!;
+
+        var navigation = lesson.FindNavigation("Prof")!;
+        Assert.Equal("Prof", navigation.TargetEntityType.ClrType.Name);
+        Assert.Equal("Classes", navigation.Inverse!.Name);
+        Assert.NotNull(lesson.FindNavigation("Remplacant"));
+    }
+
     // ---------- Building ----------
 
     private static IEntityType Entity(string className)
@@ -158,6 +170,16 @@ public class EfModelGeneratorTests
                 Column("Location", "geography")),
             Table("dbo", "1stTable", Column("Code", "char", nullable: false, key: 1), Column("CreatedOn", "date"), Column("Duration", "time")),
             Table("dbo", "Variants", Column("Value", "sql_variant")),
+            Table("dbo", "Prof", Column("Id", "int", nullable: false, key: 1)),
+            Table("dbo", "Classe",
+                    Column("Id", "int", nullable: false, key: 1),
+                    Column("ProfId", "int", nullable: false),
+                    Column("RemplacantId", "int"))
+                .WithForeignKeys(
+                [
+                    new("FK_Classe_Prof", "ProfId", "dbo", "Prof", "Id"),
+                    new("FK_Classe_Remplacant", "RemplacantId", "dbo", "Prof", "Id"),
+                ]),
             new SqlSchemaObject("dbo", "vActiveUsers", SqlSchemaObjectKind.View, [Column("Id", "nvarchar", nullable: false), Column("Email", "nvarchar")]),
             new SqlSchemaObject("dbo", "usp_Purge", SqlSchemaObjectKind.Procedure, []),
         ]);

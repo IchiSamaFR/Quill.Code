@@ -40,7 +40,7 @@ internal static class MySqlQueries
         ORDER BY c.ORDINAL_POSITION;
         """;
 
-    // Four sets: current database, tables and views, procedures, columns (linked by table name).
+    // Five sets: current database, tables and views, procedures, columns, foreign keys (linked by table name).
     internal const string Snapshot = """
         SELECT DATABASE();
 
@@ -61,5 +61,10 @@ internal static class MySqlQueries
               AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY'
         WHERE c.TABLE_SCHEMA = DATABASE()
         ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION;
+
+        SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+        FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+        ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION;
         """;
 }

@@ -115,13 +115,25 @@ public sealed class MySqlSchemaReader : ISqlSchemaReader
             });
         }
 
+        await reader.NextResultAsync(cancellationToken);
+        var foreignKeys = new Dictionary<string, List<SqlForeignKeyColumn>>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var table = reader.GetString(0);
+            if (!foreignKeys.TryGetValue(table, out var list))
+                foreignKeys[table] = list = [];
+
+            list.Add(new SqlForeignKeyColumn(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+        }
+
         return new SqlDatabaseSchema(
             databaseName,
             objects.Select(o => new SqlSchemaObject(
                 databaseName,
                 o.Name,
                 o.Kind,
-                o.Kind != SqlSchemaObjectKind.Procedure && columns.TryGetValue(o.Name, out var list) ? list : [])).ToArray());
+                o.Kind != SqlSchemaObjectKind.Procedure && columns.TryGetValue(o.Name, out var list) ? list : [])
+                .WithForeignKeys(o.Kind == SqlSchemaObjectKind.Table && foreignKeys.TryGetValue(o.Name, out var keys) ? keys : [])).ToArray());
     }
 
     private static async Task<MySqlConnection> OpenAsync(string connectionString, string? database, CancellationToken cancellationToken)

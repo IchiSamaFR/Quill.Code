@@ -98,9 +98,42 @@ public sealed class SqliteSchemaReader : ISqlSchemaReader
             objects[^1].Columns.Add(CreateColumn(reader.GetString(2), reader.GetString(3), reader.GetFlag(4), reader.GetInt32Value(5), reader.GetInt32Value(6)));
         }
 
+        var foreignKeys = await ReadForeignKeysAsync(connection, databaseName, objects.ToDictionary(o => o.Name, o => o.Columns, StringComparer.OrdinalIgnoreCase), cancellationToken);
+
         return new SqlDatabaseSchema(
             databaseName,
-            objects.Select(o => new SqlSchemaObject(databaseName, o.Name, o.Kind, MarkRowIdAlias(o.Columns))).ToArray());
+            objects.Select(o => new SqlSchemaObject(databaseName, o.Name, o.Kind, MarkRowIdAlias(o.Columns))
+                .WithForeignKeys(foreignKeys.TryGetValue(o.Name, out var keys) ? keys : [])).ToArray());
+    }
+
+    /// <summary>Foreign key columns by table; an implicit reference takes the primary key of <paramref name="tables"/>.</summary>
+    private static async Task<Dictionary<string, List<SqlForeignKeyColumn>>> ReadForeignKeysAsync(SqliteConnection connection, string databaseName, Dictionary<string, List<SqlColumn>> tables, CancellationToken cancellationToken)
+    {
+        await using var command = new SqliteCommand(WithDatabase(SqliteQueries.ForeignKeys, databaseName), connection);
+        command.Parameters.AddWithValue("@schema", databaseName);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+
+        var result = new Dictionary<string, List<SqlForeignKeyColumn>>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var table = reader.GetString(0);
+            var referencedTable = reader.GetString(4);
+            var referencedColumn = reader.IsDBNull(5)
+                ? tables.GetValueOrDefault(referencedTable)?.Where(c => c.IsPrimaryKey).OrderBy(c => c.PrimaryKeyOrdinal).ElementAtOrDefault(reader.GetInt32Value(2))?.Name
+                : reader.GetString(5);
+
+            // Reference to a missing table or primary key: SQLite accepts it, there is nothing to navigate to.
+            if (referencedColumn is null)
+                continue;
+
+            if (!result.TryGetValue(table, out var list))
+                result[table] = list = [];
+
+            var constraint = string.Create(CultureInfo.InvariantCulture, $"FK_{table}_{reader.GetInt32Value(1)}");
+            list.Add(new SqlForeignKeyColumn(constraint, reader.GetString(3), databaseName, referencedTable, referencedColumn));
+        }
+
+        return result;
     }
 
     private static SqlColumn CreateColumn(string name, string declaredType, bool isNullable, int primaryKeyOrdinal, int hidden)

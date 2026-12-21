@@ -113,9 +113,21 @@ public sealed class SqlServerSchemaReader : ISqlSchemaReader
             });
         }
 
+        await reader.NextResultAsync(cancellationToken);
+        var foreignKeys = new Dictionary<int, List<SqlForeignKeyColumn>>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var objectId = reader.GetInt32(0);
+            if (!foreignKeys.TryGetValue(objectId, out var list))
+                foreignKeys[objectId] = list = [];
+
+            list.Add(new SqlForeignKeyColumn(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+        }
+
         return new SqlDatabaseSchema(
             databaseName,
-            objects.Select(o => new SqlSchemaObject(o.Schema, o.Name, o.Kind, columns.TryGetValue(o.Id, out var list) ? list : [])).ToArray());
+            objects.Select(o => new SqlSchemaObject(o.Schema, o.Name, o.Kind, columns.TryGetValue(o.Id, out var list) ? list : [])
+                .WithForeignKeys(foreignKeys.TryGetValue(o.Id, out var keys) ? keys : [])).ToArray());
     }
 
     private static string? ReadComment(SqlDataReader reader, int ordinal)

@@ -31,4 +31,13 @@ internal static class SqliteQueries
         WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
         ORDER BY m.name, x.cid;
         """;
+
+    // "to" is NULL when the key references the primary key implicitly.
+    internal const string ForeignKeys = """
+        SELECT m.name, f.id, f.seq, f."from", f."table", f."to"
+        FROM {0}.sqlite_master m
+        INNER JOIN pragma_foreign_key_list(m.name, @schema) f
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
+        ORDER BY m.name, f.id, f.seq;
+        """;
 }

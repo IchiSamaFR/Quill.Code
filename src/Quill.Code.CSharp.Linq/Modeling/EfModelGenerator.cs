@@ -8,7 +8,8 @@ namespace Quill.Code.CSharp.Linq.Modeling;
 
 /// <summary>
 /// Generates the C# code of an EF Core DbContext from a database structure: one class per
-/// table or view, one DbSet per class, and the mapping (tables, keys, column names, precisions).
+/// table or view, one DbSet per class, the mapping (tables, keys, column names, precisions) and, for each
+/// foreign key, a navigation on both sides.
 /// </summary>
 internal static class EfModelGenerator
 {
@@ -28,14 +29,31 @@ internal static class EfModelGenerator
         var contextClass = ToIdentifier(snapshot.Name.TrimStart('@') + "Context");
 
         var entities = BuildEntities(snapshot, contextClass, provider);
-        var source = WriteSource(contextClass, entities);
+        var relations = BuildRelations(entities);
+        var source = WriteSource(contextClass, entities, relations);
 
         return new EfGeneratedModel(GeneratedNamespace, contextClass, source, entities.Select(e => e.ClassName).ToArray());
     }
 
     // ---------- Intermediate model ----------
 
-    private sealed record EntityModel(SqlSchemaObject Source, string ClassName, IReadOnlyList<PropertyModel> Properties);
+    private sealed record EntityModel(SqlSchemaObject Source, string ClassName, IReadOnlyList<PropertyModel> Properties)
+    {
+        /// <summary>Empty without a primary key, or if one of its columns is not mapped.</summary>
+        public IReadOnlyList<PropertyModel> Keys { get; } = BuildKeys(Source, Properties);
+
+        public List<NavigationModel> Navigations { get; } = [];
+    }
+
+    private sealed record NavigationModel(string Name, string Type, string Initializer, string Description);
+
+    private sealed record RelationModel(
+        EntityModel Dependent,
+        EntityModel Principal,
+        IReadOnlyList<PropertyModel> ForeignKey,
+        IReadOnlyList<PropertyModel> PrincipalKey,
+        string Reference,
+        string Collection);
 
     private sealed record PropertyModel(SqlColumn Source, string Name, string ClrType);
 
@@ -94,9 +112,131 @@ internal static class EfModelGenerator
         return properties;
     }
 
+    private static IReadOnlyList<PropertyModel> BuildKeys(SqlSchemaObject source, IReadOnlyList<PropertyModel> properties)
+    {
+        var keys = properties.Where(p => p.Source.IsPrimaryKey).OrderBy(p => p.Source.PrimaryKeyOrdinal).ToArray();
+
+        // An ignored key column (non-mappable type) would make the key wrong: it is treated as missing.
+        return keys.Length == source.Columns.Count(c => c.IsPrimaryKey) ? keys : [];
+    }
+
+    // ---------- Relations ----------
+
+    /// <summary>
+    /// One relation per usable foreign key, adding the reference navigation to the dependent entity and the
+    /// collection to the principal one. A key EF would reject is ignored, so the model still compiles and loads.
+    /// </summary>
+    private static List<RelationModel> BuildRelations(List<EntityModel> entities)
+    {
+        var usedNames = entities.ToDictionary(
+            e => e,
+            e => e.Properties.Select(p => p.Name.TrimStart('@')).Append(e.ClassName.TrimStart('@')).ToHashSet(StringComparer.Ordinal));
+        var mapped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<RelationModel> relations = [];
+
+        foreach (var dependent in entities)
+        {
+            var foreignKeys = dependent.Source.ForeignKeys;
+
+            foreach (var foreignKey in foreignKeys)
+            {
+                if (FindEntity(entities, foreignKey.ReferencedSchema, foreignKey.ReferencedTable) is not { Keys.Count: > 0 } principal
+                    || !TryMapKey(dependent, principal, foreignKey, out var columns, out var targets)
+                    || !mapped.Add($"{dependent.ClassName}({string.Join(',', columns.Select(c => c.Name))}){principal.ClassName}"))
+                {
+                    continue;
+                }
+
+                var reference = Unique(ReferenceName(columns, principal), usedNames[dependent]);
+
+                // Several keys to the same table, or a table referencing itself: the reference tells the collections apart.
+                var isAmbiguous = ReferenceEquals(dependent, principal)
+                    || foreignKeys.Count(k => string.Equals(k.ReferencedSchema, foreignKey.ReferencedSchema, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(k.ReferencedTable, foreignKey.ReferencedTable, StringComparison.OrdinalIgnoreCase)) > 1;
+                var plural = Plural(dependent.ClassName.TrimStart('@'));
+                var collection = Unique(isAmbiguous ? $"{plural}_{reference.TrimStart('@')}" : ToIdentifier(plural), usedNames[principal]);
+
+                var isRequired = columns.All(c => !c.Source.IsNullable);
+                var description = $"Foreign key {dependent.Source.QualifiedName}({string.Join(", ", foreignKey.Columns)}) → {principal.Source.QualifiedName}({string.Join(", ", foreignKey.ReferencedColumns)})";
+                var principalType = $"global::{GeneratedNamespace}.{principal.ClassName}";
+
+                dependent.Navigations.Add(new NavigationModel(reference, isRequired ? principalType : principalType + "?", isRequired ? " = null!;" : string.Empty, description));
+                principal.Navigations.Add(new NavigationModel(collection, $"global::System.Collections.Generic.ICollection<global::{GeneratedNamespace}.{dependent.ClassName}>", " = null!;", description));
+                relations.Add(new RelationModel(dependent, principal, columns, targets, reference, collection));
+            }
+        }
+
+        return relations;
+    }
+
+    /// <summary>
+    /// Properties of both sides of <paramref name="foreignKey"/>, in the order of the primary key when it is the
+    /// target. False if a column is not mapped, the types differ, or another target accepts NULL.
+    /// </summary>
+    private static bool TryMapKey(EntityModel dependent, EntityModel principal, SqlForeignKey foreignKey, out PropertyModel[] columns, out PropertyModel[] targets)
+    {
+        var pairs = foreignKey.Columns
+            .Zip(foreignKey.ReferencedColumns, (column, target) => (Column: FindProperty(dependent, column), Target: FindProperty(principal, target)))
+            .ToList();
+        columns = targets = [];
+
+        if (pairs.Count == 0 || pairs.Any(p => p.Column is null || p.Target is null || p.Column.ClrType.TrimEnd('?') != p.Target.ClrType.TrimEnd('?')))
+            return false;
+
+        var isPrimaryKey = pairs.Count == principal.Keys.Count && pairs.All(p => principal.Keys.Contains(p.Target!));
+        if (isPrimaryKey)
+            pairs = pairs.OrderBy(p => p.Target!.Source.PrimaryKeyOrdinal).ToList();
+        else if (pairs.Any(p => p.Target!.Source.IsNullable))
+            return false;
+
+        // A key referencing itself relates nothing.
+        if (ReferenceEquals(dependent, principal) && pairs.All(p => ReferenceEquals(p.Column, p.Target)))
+            return false;
+
+        columns = pairs.Select(p => p.Column!).ToArray();
+        targets = pairs.Select(p => p.Target!).ToArray();
+        return true;
+    }
+
+    /// <summary>Exact name first (two tables may only differ by case), else ignoring case (SQLite references).</summary>
+    private static EntityModel? FindEntity(List<EntityModel> entities, string schema, string name)
+    {
+        EntityModel? Match(StringComparison comparison)
+            => entities.FirstOrDefault(e => string.Equals(e.Source.Schema, schema, comparison) && string.Equals(e.Source.Name, name, comparison));
+
+        return Match(StringComparison.Ordinal) ?? Match(StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static PropertyModel? FindProperty(EntityModel entity, string column)
+        => entity.Properties.FirstOrDefault(p => string.Equals(p.Source.Name, column, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>ProfId, Prof_Id, IdProf or Id_Prof give Prof; otherwise (and for a composite key) the referenced class.</summary>
+    private static string ReferenceName(IReadOnlyList<PropertyModel> columns, EntityModel principal)
+    {
+        if (columns.Count == 1)
+        {
+            var name = columns[0].Name.TrimStart('@');
+            var trimmed = string.Empty;
+
+            if (name.EndsWith("Id", StringComparison.Ordinal) || name.EndsWith("ID", StringComparison.Ordinal) || name.EndsWith("_id", StringComparison.OrdinalIgnoreCase))
+                trimmed = name[..^2].TrimEnd('_');
+            else if (name.Length > 3 && name.StartsWith("id_", StringComparison.OrdinalIgnoreCase))
+                trimmed = name[3..];
+            else if (name.Length > 2 && name.StartsWith("Id", StringComparison.Ordinal) && char.IsUpper(name[2]))
+                trimmed = name[2..];
+
+            if (trimmed.Length > 0)
+                return ToIdentifier(trimmed);
+        }
+
+        return principal.ClassName;
+    }
+
+    private static string Plural(string name) => name.EndsWith('s') ? name : name + "s";
+
     // ---------- Source writing ----------
 
-    private static string WriteSource(string contextClass, List<EntityModel> entities)
+    private static string WriteSource(string contextClass, List<EntityModel> entities, List<RelationModel> relations)
     {
         var code = new StringBuilder();
         code.AppendLine("// <auto-generated> EF model generated from the database catalog. </auto-generated>");
@@ -125,6 +265,10 @@ internal static class EfModelGenerator
 
         foreach (var entity in entities)
             WriteMapping(code, entity);
+
+        // After every entity: both keys of a relation are then configured.
+        foreach (var relation in relations)
+            WriteRelation(code, relation);
 
         code.AppendLine("    }");
         code.AppendLine("}");
@@ -166,6 +310,14 @@ internal static class EfModelGenerator
             code.AppendLine(CultureInfo.InvariantCulture, $"    public {property.ClrType} {property.Name} {{ get; set; }}{initializer}");
         }
 
+        foreach (var navigation in entity.Navigations)
+        {
+            code.AppendLine(CultureInfo.InvariantCulture, $"    [global::System.ComponentModel.Description({Literal(navigation.Description)})]");
+            // Not browsable: the result grid only shows columns.
+            code.AppendLine("    [global::System.ComponentModel.Browsable(false)]");
+            code.AppendLine(CultureInfo.InvariantCulture, $"    public {navigation.Type} {navigation.Name} {{ get; set; }}{navigation.Initializer}");
+        }
+
         code.AppendLine("}");
         code.AppendLine();
     }
@@ -181,13 +333,9 @@ internal static class EfModelGenerator
             ? $"            e.ToView({Literal(source.Name)}, {Literal(source.Schema)});"
             : $"            e.ToTable({Literal(source.Name)}, {Literal(source.Schema)});");
 
-        var keys = entity.Properties.Where(p => p.Source.IsPrimaryKey).OrderBy(p => p.Source.PrimaryKeyOrdinal).ToArray();
+        var keys = entity.Keys;
 
-        // An ignored key column (non-mappable type) would make the key wrong: it is treated as missing.
-        if (keys.Length != source.Columns.Count(c => c.IsPrimaryKey))
-            keys = [];
-
-        code.AppendLine(keys.Length switch
+        code.AppendLine(keys.Count switch
         {
             // View or table without a key: read-only, no tracking.
             0 => "            e.HasNoKey();",
@@ -214,6 +362,21 @@ internal static class EfModelGenerator
         code.AppendLine("        });");
         code.AppendLine();
     }
+
+    private static void WriteRelation(StringBuilder code, RelationModel relation)
+    {
+        code.Append(CultureInfo.InvariantCulture, $"        modelBuilder.Entity<{relation.Dependent.ClassName}>().HasOne(x => x.{relation.Reference}).WithMany(x => x.{relation.Collection})");
+        code.Append(CultureInfo.InvariantCulture, $".HasForeignKey(x => {Selector(relation.ForeignKey)})");
+
+        // A target other than the primary key becomes an alternate key.
+        if (!relation.PrincipalKey.SequenceEqual(relation.Principal.Keys))
+            code.Append(CultureInfo.InvariantCulture, $".HasPrincipalKey(x => {Selector(relation.PrincipalKey)})");
+
+        code.AppendLine(";");
+    }
+
+    private static string Selector(IReadOnlyList<PropertyModel> properties)
+        => properties.Count == 1 ? $"x.{properties[0].Name}" : $"new {{ {string.Join(", ", properties.Select(p => "x." + p.Name))} }}";
 
     // ---------- Identifiers ----------
 

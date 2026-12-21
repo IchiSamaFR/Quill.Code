@@ -2,6 +2,7 @@
 using Quill.Code.CSharp.Linq.Constants;
 using Quill.Code.Execution;
 using System.Collections;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -96,7 +97,8 @@ internal static class LinqResultConverter
         }
 
         var properties = elementType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
+            // Navigations of the generated entities are not browsable: a grid only shows columns.
+            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<BrowsableAttribute>() is not { Browsable: false })
             .ToArray();
 
         var columns = properties.Select(p => new QueryResultColumn(p.Name, FriendlyName(p.PropertyType))).ToArray();

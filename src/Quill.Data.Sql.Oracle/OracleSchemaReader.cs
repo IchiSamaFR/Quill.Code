@@ -120,13 +120,28 @@ public sealed class OracleSchemaReader : ISqlSchemaReader
             }
         }
 
+        var foreignKeys = new Dictionary<(string Schema, string Table), List<SqlForeignKeyColumn>>();
+        await using (var command = new OracleCommand(OracleQueries.SnapshotForeignKeys, connection))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var key = (reader.GetString(0), reader.GetString(1));
+                if (!foreignKeys.TryGetValue(key, out var list))
+                    foreignKeys[key] = list = [];
+
+                list.Add(new SqlForeignKeyColumn(reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6)));
+            }
+        }
+
         return new SqlDatabaseSchema(
             databaseName,
             objects.Select(o => new SqlSchemaObject(
                 o.Schema,
                 o.Name,
                 o.Kind,
-                o.Kind != SqlSchemaObjectKind.Procedure && columns.TryGetValue((o.Schema, o.Name), out var list) ? list : [])).ToArray());
+                o.Kind != SqlSchemaObjectKind.Procedure && columns.TryGetValue((o.Schema, o.Name), out var list) ? list : [])
+                .WithForeignKeys(o.Kind == SqlSchemaObjectKind.Table && foreignKeys.TryGetValue((o.Schema, o.Name), out var keys) ? keys : [])).ToArray());
     }
 
     /// <summary>Type displayed as in SQL Developer; columns read from <paramref name="typeOrdinal"/>: type, bytes, characters, precision, scale.</summary>

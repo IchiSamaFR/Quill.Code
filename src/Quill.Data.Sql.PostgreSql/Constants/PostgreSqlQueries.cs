@@ -70,7 +70,7 @@ internal static class PostgreSqlQueries
         ORDER BY a.attnum;
         """;
 
-    // Four sets: current database, tables and views (linked by oid), procedures, columns.
+    // Five sets: current database, tables and views (linked by oid), procedures, columns, foreign keys.
     internal const string Snapshot = $"""
         SELECT current_database();
 
@@ -89,5 +89,16 @@ internal static class PostgreSqlQueries
         WHERE ((c.relkind IN ('r', 'p') AND NOT c.relispartition) OR c.relkind IN ('v', 'm')) AND {UserSchemas}
           AND a.attnum > 0 AND NOT a.attisdropped
         ORDER BY a.attrelid, a.attnum;
+
+        -- conparentid = 0: without the copies of a constraint made for partitions.
+        SELECT fk.conrelid::bigint, fk.conname, a.attname, rn.nspname, rc.relname, ra.attname
+        FROM pg_constraint fk
+        CROSS JOIN LATERAL unnest(fk.conkey, fk.confkey) WITH ORDINALITY AS k(col, refcol, ord)
+        INNER JOIN pg_attribute a ON a.attrelid = fk.conrelid AND a.attnum = k.col
+        INNER JOIN pg_class rc ON rc.oid = fk.confrelid
+        INNER JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+        INNER JOIN pg_attribute ra ON ra.attrelid = fk.confrelid AND ra.attnum = k.refcol
+        WHERE fk.contype = 'f' AND fk.conparentid = 0
+        ORDER BY fk.conrelid, fk.conname, k.ord;
         """;
 }

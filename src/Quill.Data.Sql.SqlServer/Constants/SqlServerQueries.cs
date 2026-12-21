@@ -41,7 +41,7 @@ internal static class SqlServerQueries
         ORDER BY c.column_id;
         """;
 
-    // Three result sets: current database, objects, columns (linked by object_id).
+    // Four result sets: current database, objects, columns, foreign keys (linked by object_id).
     internal const string Snapshot = """
         SELECT DB_NAME();
 
@@ -65,5 +65,14 @@ internal static class SqlServerQueries
         ) pk ON pk.object_id = c.object_id AND pk.column_id = c.column_id
         WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0
         ORDER BY c.object_id, c.column_id;
+
+        SELECT fk.parent_object_id, fk.name, pc.name, rs.name, ro.name, rc.name
+        FROM sys.foreign_keys fk
+        INNER JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+        INNER JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+        INNER JOIN sys.objects ro ON ro.object_id = fkc.referenced_object_id
+        INNER JOIN sys.schemas rs ON rs.schema_id = ro.schema_id
+        INNER JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+        ORDER BY fk.parent_object_id, fk.name, fkc.constraint_column_id;
         """;
 }
