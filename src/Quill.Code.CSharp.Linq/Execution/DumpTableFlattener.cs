@@ -23,6 +23,12 @@ internal static class DumpTableFlattener
             return cells;
         }).ToList();
 
+        return ToTable(table, title, root, values, table.IsTruncated);
+    }
+
+    /// <summary>Result set of the column tree under <paramref name="root"/>, one row per set of cells.</summary>
+    internal static QueryResultSet ToTable(QueryResultSet source, string? title, FlatColumn root, IReadOnlyList<Dictionary<FlatColumn, string?>> values, bool isTruncated)
+    {
         List<FlatColumn> columns = [];
         Collect(root, columns);
 
@@ -41,7 +47,7 @@ internal static class DumpTableFlattener
             return new QueryResultRow(i + 1, row);
         }).ToList();
 
-        return new QueryResultSet(table.Index, headers, rows, table.IsTruncated, title);
+        return new QueryResultSet(source.Index, headers, rows, isTruncated, title);
     }
 
     private static void AddRow(FlatColumn parent, IReadOnlyList<QueryResultColumn> columns, QueryResultRow row, Dictionary<FlatColumn, string?> cells)

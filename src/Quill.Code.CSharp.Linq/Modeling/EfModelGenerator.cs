@@ -281,7 +281,7 @@ internal static class EfModelGenerator
     }
 
     /// <summary>
-    /// LINQPad-style Dump() and DumpTree(): display a value in its own tab and return it as is. DumpJson() writes it
+    /// LINQPad-style Dump(), DumpTree() and DumpJoin(): display a value in its own tab and return it as is. DumpJson() writes it
     /// in the messages and returns the JSON.
     /// </summary>
     private static void WriteExtensions(StringBuilder code)
@@ -296,6 +296,7 @@ internal static class EfModelGenerator
         code.AppendLine(CultureInfo.InvariantCulture, $"    private static {sink} {DumpSinkPropertyName} {{ get => __dumpSink.Value; set => __dumpSink.Value = value; }}");
         WriteDumpMethod(code, "Dump", DumpFormat.Flat);
         WriteDumpMethod(code, "DumpTree", DumpFormat.Tree);
+        WriteDumpMethod(code, "DumpJoin", DumpFormat.Join);
         code.AppendLine();
         code.AppendLine(CultureInfo.InvariantCulture, $"    public static string DumpJson<T>(this T value, string? title = null, int maxDepth = {LinqExecutionConstants.DefaultExpandDepth})");
         code.AppendLine(CultureInfo.InvariantCulture, $"        => {DumpSinkPropertyName}?.Invoke(value, title, maxDepth, {(int)DumpFormat.Json}) ?? string.Empty;");

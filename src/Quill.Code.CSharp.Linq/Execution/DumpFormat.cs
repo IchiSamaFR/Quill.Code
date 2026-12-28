@@ -11,4 +11,7 @@ internal enum DumpFormat
 
     /// <summary>DumpJson(): JSON text.</summary>
     Json = 2,
+
+    /// <summary>DumpJoin(): one row per collection item, the parent repeated, as a SQL join.</summary>
+    Join = 3,
 }

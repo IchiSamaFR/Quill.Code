@@ -20,7 +20,7 @@ internal static class LinqResultConverter
         .Single(m => m.Name == nameof(Queryable.Take) && m.GetParameters()[1].ParameterType == typeof(int));
 
     /// <summary>
-    /// Result set of a Dump() or DumpTree(), captured immediately: it shows the value at that moment, even if the
+    /// Result set of a Dump(), DumpTree() or DumpJoin(), captured immediately: it shows the value at that moment, even if the
     /// script modifies it afterwards. An IQueryable query is limited on the server side; its SQL is returned separately.
     /// </summary>
     public static (QueryResultSet ResultSet, string? Sql) Capture(object? value, int index, string? title, int maxRows, CancellationToken cancellationToken, DumpFormat format = DumpFormat.Flat, int maxDepth = LinqExecutionConstants.DefaultExpandDepth)
@@ -28,7 +28,14 @@ internal static class LinqResultConverter
         var (limited, sql) = Limit(value, maxRows, cancellationToken);
         var resultSet = DumpTableBuilder.Build(limited, index, title, maxDepth, maxRows, cancellationToken);
 
-        return (format == DumpFormat.Flat ? DumpTableFlattener.Flatten(resultSet, title) : resultSet, sql);
+        var shaped = format switch
+        {
+            DumpFormat.Flat => DumpTableFlattener.Flatten(resultSet, title),
+            DumpFormat.Join => DumpTableJoiner.Join(resultSet, title, maxRows, cancellationToken),
+            _ => resultSet,
+        };
+
+        return (shaped, sql);
     }
 
     /// <summary>JSON of a DumpJson(); same server-side limit and SQL as <see cref="Capture"/>.</summary>

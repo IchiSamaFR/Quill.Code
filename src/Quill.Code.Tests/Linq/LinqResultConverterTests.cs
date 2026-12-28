@@ -24,6 +24,23 @@ public class LinqResultConverterTests
     }
 
     [Fact]
+    public void Join_RepeatsTheParentForEachItem()
+    {
+        var value = new[]
+        {
+            new { RaveOn = new { Id = 1 }, Addresses = new[] { new { City = "A" }, new { City = "B" } } },
+            new { RaveOn = new { Id = 2 }, Addresses = new[] { new { City = "C" } }.Take(0).ToArray() },
+        };
+
+        var table = LinqResultConverter.Capture(value, 1, null, 100, CancellationToken.None, DumpFormat.Join).ResultSet;
+
+        Assert.Equal(["RaveOn.Id", "Addresses.City"], table.Columns.Select(c => c.Name));
+        Assert.Equal(["1", "A"], table.Rows[0].Cells);
+        Assert.Equal(["1", "B"], table.Rows[1].Cells);
+        Assert.Equal(["2", null], table.Rows[2].Cells);
+    }
+
+    [Fact]
     public void Expand_UnfoldsAComplexObjectAsARecord()
     {
         var table = Expand(new { Id = 1, Customer = new { Name = "John" } });
