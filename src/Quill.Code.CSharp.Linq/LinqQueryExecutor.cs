@@ -84,6 +84,7 @@ public sealed class LinqQueryExecutor
         List<QueryResultSet> resultSets = [];
         var gate = new Lock();
         var output = new LogOutput(log);
+        var hasJson = false;
         var runOptions = new DataRunOptions
         {
             Log = output.Write,
@@ -98,7 +99,11 @@ public sealed class LinqQueryExecutor
 
         try
         {
-            await RunScriptAsync(globals, script, connectionString, runOptions, QueryExecutionLimits.MaxRowsPerResultSet, values: null, cancellationToken).ConfigureAwait(false);
+            await RunScriptAsync(globals, script, connectionString, runOptions, QueryExecutionLimits.MaxRowsPerResultSet, values: null, cancellationToken, entry =>
+            {
+                hasJson = true;
+                output.Write(entry);
+            }).ConfigureAwait(false);
         }
         catch (CSharpCompilationException ex)
         {
@@ -145,7 +150,7 @@ public sealed class LinqQueryExecutor
             log?.Invoke(new LogEntry(LogLevel.Information, string.Create(CultureInfo.InvariantCulture, $"{prefix}({resultSet.Rows.Count} row(s))")));
         }
 
-        if (dumped.Length == 0)
+        if (dumped.Length == 0 && !hasJson)
             log?.Invoke(new LogEntry(LogLevel.Information, "No result: display the data with .Dump()."));
     }
 
@@ -192,14 +197,14 @@ public sealed class LinqQueryExecutor
     /// (<see cref="CSharpRunAbandonedException"/>) and its assembly is only unloaded when it actually ends.
     /// </summary>
     /// <param name="values">Parameter values, set in QueryGlobals; null: none.</param>
-    private async Task RunScriptAsync(LinqParametersAssembly globals, string query, string connectionString, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values, CancellationToken cancellationToken)
+    private async Task RunScriptAsync(LinqParametersAssembly globals, string query, string connectionString, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values, CancellationToken cancellationToken, Action<LogEntry>? json = null)
     {
         var context = LinqCompiler.CreateContext(globals.Model!, connectionString);
         var isAbandoned = false;
 
         try
         {
-            await LinqCompiler.RunAsync(globals, query, context, options, maxRows, values, _scriptAssemblies, cancellationToken).ConfigureAwait(false);
+            await LinqCompiler.RunAsync(globals, query, context, options, maxRows, values, _scriptAssemblies, cancellationToken, json).ConfigureAwait(false);
         }
         catch (CSharpRunAbandonedException)
         {

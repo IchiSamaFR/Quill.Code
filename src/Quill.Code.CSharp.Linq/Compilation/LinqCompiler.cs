@@ -144,32 +144,47 @@ internal static class LinqCompiler
 
     /// <summary>
     /// Compiles and runs the query on <paramref name="context"/> in one call (Quill's <see cref="CSharpLanguageService.RunAsync"/>),
-    /// from the project the editor analyzes: each Dump(value, title) is converted to a result set
+    /// from the project the editor analyzes: each Dump or DumpTree is converted to a result set
     /// (at most <paramref name="maxRows"/> rows) and handed over through <see cref="DataRunOptions.Data"/>; the generated SQL of an
-    /// EF query and the Log.* go through <see cref="RunOptions.Log"/>.
+    /// EF query, the DumpJson text (unless <paramref name="json"/> receives it) and the Log.* go through <see cref="RunOptions.Log"/>.
     /// </summary>
     /// <param name="values">Parameter values, by name; a missing parameter is null.</param>
     /// <param name="scriptAssemblies">Assembly files declared by the query text (packages); null: none.</param>
     /// <exception cref="CSharpCompilationException">The query does not compile; nothing was run.</exception>
     /// <exception cref="LinqCompilationException">A parameter value does not fit its type; nothing was run.</exception>
-    public static Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
+    public static Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, DataRunOptions options, int maxRows, IReadOnlyList<LinqParameter>? values = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default, Action<LogEntry>? json = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         var index = 0;
-        return RunAsync(parameters, query, context, (Action<object?, string?>?)((value, title) =>
-        {
-            var (resultSet, sql) = LinqResultConverter.Capture(value, ++index, title, maxRows, cancellationToken);
-            if (sql is not null)
-                options.Log?.Invoke(new LogEntry(LogLevel.Information, $"{resultSet.Title}: generated SQL:{Environment.NewLine}{sql}"));
+        var writeJson = json ?? options.Log;
 
+        void LogSql(string label, string? sql)
+        {
+            if (sql is not null)
+                options.Log?.Invoke(new LogEntry(LogLevel.Information, $"{label}: generated SQL:{Environment.NewLine}{sql}"));
+        }
+
+        return RunAsync(parameters, query, context, (Func<object?, string?, int, int, string?>?)((value, title, maxDepth, format) =>
+        {
+            if ((DumpFormat)format == DumpFormat.Json)
+            {
+                var (text, jsonSql) = LinqResultConverter.CaptureJson(value, maxRows, cancellationToken, maxDepth);
+                LogSql(title ?? "JSON", jsonSql);
+                writeJson?.Invoke(new LogEntry(LogLevel.Information, string.IsNullOrWhiteSpace(title) ? text : $"{title}:{Environment.NewLine}{text}", LogSource.Code));
+                return text;
+            }
+
+            var (resultSet, sql) = LinqResultConverter.Capture(value, ++index, title, maxRows, cancellationToken, (DumpFormat)format, maxDepth);
+            LogSql(resultSet.Title, sql);
             options.Data?.Invoke(resultSet);
+            return null;
         }), values, options, scriptAssemblies, cancellationToken);
     }
 
     /// <summary>
     /// Compiles and runs the query on <paramref name="context"/> in one call (Quill's <see cref="CSharpLanguageService.RunAsync"/>):
-    /// each Dump(value, title) is handed as is to <paramref name="dump"/>, the Log.* through
+    /// each Dump(value, title, maxDepth, format) is handed as is to <paramref name="dump"/> (see <see cref="DumpFormat"/>), the Log.* through
     /// <see cref="RunOptions.Log"/>.
     /// </summary>
     /// <param name="values">Parameter values, by name; a missing parameter is null.</param>
@@ -180,7 +195,7 @@ internal static class LinqCompiler
     /// Cancellation: control returns immediately, the script finishes in the background. An exception from the script is
     /// rethrown as is.
     /// </exception>
-    public static async Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, Action<object?, string?>? dump, IReadOnlyList<LinqParameter>? values = null, RunOptions? options = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
+    public static async Task RunAsync(LinqParametersAssembly parameters, string query, DbContext context, Func<object?, string?, int, int, string?>? dump, IReadOnlyList<LinqParameter>? values = null, RunOptions? options = null, Func<string, IReadOnlyList<string>>? scriptAssemblies = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(query);

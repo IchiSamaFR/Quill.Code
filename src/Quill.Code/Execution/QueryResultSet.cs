@@ -15,6 +15,9 @@ public sealed class QueryResultSet
     /// <summary>True if reading stopped at the row limit.</summary>
     public bool IsTruncated { get; }
 
+    /// <summary>True for the sub-table of a single object, whose members are best listed one per line.</summary>
+    public bool IsRecord { get; init; }
+
     private readonly string? _title;
 
     /// <summary>Tab title: the one given at execution (Dump("...")), otherwise "Results n".</summary>

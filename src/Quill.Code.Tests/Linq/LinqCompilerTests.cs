@@ -167,7 +167,7 @@ public class LinqCompilerTests
 
         // Translated during execution: parameters are AsyncLocal, null once RunAsync returns.
         await LinqCompiler.RunAsync(globals, "Db.AspNetUsers.Where(u => u.Email == Email).Dump();", LinqCompiler.CreateContext(Model.Value, ConnectionString),
-            (value, _) => queries.Add(Assert.IsAssignableFrom<IQueryable>(value).ToQueryString()), parameters);
+            (value, _, _, _) => { queries.Add(Assert.IsAssignableFrom<IQueryable>(value).ToQueryString()); return null; }, parameters);
         var sql = Assert.Single(queries);
 
         // ToQueryString declares the value at the top, but the WHERE does compare with a parameter.
@@ -222,7 +222,11 @@ public class LinqCompilerTests
             Db.AspNetUsers.Dump("Users");
             var total = 40.Dump();
             (total + 2).Dump();
-            """, context, (value, title) => dumps.Add((value, title)));
+            """, context, (value, title, _, _) =>
+            {
+                dumps.Add((value, title));
+                return null;
+            });
 
         Assert.Equal(3, dumps.Count);
         Assert.IsAssignableFrom<IQueryable>(dumps[0].Value);
@@ -230,6 +234,21 @@ public class LinqCompilerTests
         Assert.Equal(40, dumps[1].Value);
         Assert.Null(dumps[1].Title);
         Assert.Equal(42, dumps[2].Value);
+    }
+
+    [Fact]
+    public async Task Dump_PassesTheFormatAndTheDepth()
+    {
+        List<(int Depth, int Format)> calls = [];
+        using var context = LinqCompiler.CreateContext(Model.Value, ConnectionString);
+        await LinqCompiler.RunAsync(TestLinq.Globals(Model.Value), """
+            1.Dump();
+            1.Dump("t", maxDepth: 8);
+            1.DumpTree();
+            string json = 1.DumpJson();
+            """, context, (_, _, depth, format) => { calls.Add((depth, format)); return null; });
+
+        Assert.Equal([(5, 0), (8, 0), (5, 1), (5, 2)], calls);
     }
 
     [Fact]
@@ -259,7 +278,7 @@ public class LinqCompilerTests
     private static async Task<List<object?>> DumpsAsync(string query, LinqParametersAssembly? globals = null, IReadOnlyList<LinqParameter>? parameters = null, Action<LogEntry>? log = null)
     {
         List<object?> values = [];
-        await LinqCompiler.RunAsync(globals ?? TestLinq.Globals(Model.Value), query, LinqCompiler.CreateContext(Model.Value, ConnectionString), (value, _) => values.Add(value), parameters, log is null ? null : new RunOptions { Log = log });
+        await LinqCompiler.RunAsync(globals ?? TestLinq.Globals(Model.Value), query, LinqCompiler.CreateContext(Model.Value, ConnectionString), (value, _, _, _) => { values.Add(value); return null; }, parameters, log is null ? null : new RunOptions { Log = log });
         return values;
     }
 }

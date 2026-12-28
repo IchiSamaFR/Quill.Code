@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions [SemV
 ## [Unreleased]
 
 ### Added
+- LINQ: `.Dump()` gives every member, loaded navigation and collection item its own column (`RaveOn.Id`, `Addresses[0].City`), 200 columns at most for nested values; a group keeps its `Key`.
+- LINQ: `.DumpTree()` shows nested collections and objects as sub-tables of their cell (`QueryResultRow.Nested`, `QueryResultSet.IsRecord`).
+- LINQ: `.DumpJson()` writes indented JSON in the messages and returns it.
+- LINQ: all three detect circular references, limit the depth (5 levels, `maxDepth:`) and the rows, do not run nested queries and report failing getters.
 - Foreign keys: `SqlSchemaObject.ForeignKeys` (`SqlForeignKey`), read by the complete schema read of the five engines, and navigation properties on both sides in the generated LINQ context (`Db.Classe.Select(c => c.Prof)`). Navigations are not shown as result grid columns.
 - Formatting: `ICodeFormatting.FormatAsync(code, options)` (`Quill.Code.Editing`), indentation and line break from `CodeEditingOptions`. `SqlLanguageService`: one clause per line, list items and AND / OR conditions indented, subqueries and BEGIN / END blocks indented, keywords of the dialect in upper case; comments, strings and identifiers kept, the author's line breaks kept inside non-query parentheses and CASE. `CSharpLanguageService` and `LinqLanguageService`: Roslyn formatter, without creating the project nor reading the database.
 - `LinqLanguageOptions.ScriptAssemblies` and `LinqQueryExecutor(provider, scriptAssemblies)`: assembly files declared by the query text (e.g. NuGet packages of a `//#:package` directive), resolved by the host. Referenced by the editor (completion, diagnostics) and loaded in memory at execution; one C# service per resolver instance, shared by the editor and the execution.

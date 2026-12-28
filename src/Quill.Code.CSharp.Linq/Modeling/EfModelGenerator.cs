@@ -1,4 +1,6 @@
 ﻿using Microsoft.CodeAnalysis.CSharp;
+using Quill.Code.CSharp.Linq.Constants;
+using Quill.Code.CSharp.Linq.Execution;
 using Quill.Data.Sql;
 using System.Globalization;
 using System.Text;
@@ -278,21 +280,36 @@ internal static class EfModelGenerator
         return code.ToString();
     }
 
-    /// <summary>LINQPad-style Dump(): displays a value in its own tab and returns it as is.</summary>
+    /// <summary>
+    /// LINQPad-style Dump() and DumpTree(): display a value in its own tab and return it as is. DumpJson() writes it
+    /// in the messages and returns the JSON.
+    /// </summary>
     private static void WriteExtensions(StringBuilder code)
     {
+        // The sink receives the depth and the DumpFormat number; it returns the text of DumpJson.
+        const string sink = "Func<object?, string?, int, int, string?>?";
+
         code.AppendLine(CultureInfo.InvariantCulture, $"public static class {ExtensionsClassName}");
         code.AppendLine("{");
-        code.AppendLine("    private static readonly global::System.Threading.AsyncLocal<Action<object?, string?>?> __dumpSink = new();");
+        code.AppendLine("    private static readonly global::System.Threading.AsyncLocal<" + sink + "> __dumpSink = new();");
         code.AppendLine();
-        code.AppendLine(CultureInfo.InvariantCulture, $"    private static Action<object?, string?>? {DumpSinkPropertyName} {{ get => __dumpSink.Value; set => __dumpSink.Value = value; }}");
+        code.AppendLine(CultureInfo.InvariantCulture, $"    private static {sink} {DumpSinkPropertyName} {{ get => __dumpSink.Value; set => __dumpSink.Value = value; }}");
+        WriteDumpMethod(code, "Dump", DumpFormat.Flat);
+        WriteDumpMethod(code, "DumpTree", DumpFormat.Tree);
         code.AppendLine();
-        code.AppendLine("    public static T Dump<T>(this T value, string? title = null)");
+        code.AppendLine(CultureInfo.InvariantCulture, $"    public static string DumpJson<T>(this T value, string? title = null, int maxDepth = {LinqExecutionConstants.DefaultExpandDepth})");
+        code.AppendLine(CultureInfo.InvariantCulture, $"        => {DumpSinkPropertyName}?.Invoke(value, title, maxDepth, {(int)DumpFormat.Json}) ?? string.Empty;");
+        code.AppendLine("}");
+    }
+
+    private static void WriteDumpMethod(StringBuilder code, string name, DumpFormat format)
+    {
+        code.AppendLine();
+        code.AppendLine(CultureInfo.InvariantCulture, $"    public static T {name}<T>(this T value, string? title = null, int maxDepth = {LinqExecutionConstants.DefaultExpandDepth})");
         code.AppendLine("    {");
-        code.AppendLine(CultureInfo.InvariantCulture, $"        {DumpSinkPropertyName}?.Invoke(value, title);");
+        code.AppendLine(CultureInfo.InvariantCulture, $"        {DumpSinkPropertyName}?.Invoke(value, title, maxDepth, {(int)format});");
         code.AppendLine("        return value;");
         code.AppendLine("    }");
-        code.AppendLine("}");
     }
 
     private static void WriteEntity(StringBuilder code, EntityModel entity)

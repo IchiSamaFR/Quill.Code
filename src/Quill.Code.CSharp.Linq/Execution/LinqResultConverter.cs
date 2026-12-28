@@ -2,7 +2,6 @@
 using Quill.Code.CSharp.Linq.Constants;
 using Quill.Code.Execution;
 using System.Collections;
-using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -21,23 +20,34 @@ internal static class LinqResultConverter
         .Single(m => m.Name == nameof(Queryable.Take) && m.GetParameters()[1].ParameterType == typeof(int));
 
     /// <summary>
-    /// Result set of a Dump(value, title), captured immediately: it shows the value at that moment, even if the
+    /// Result set of a Dump() or DumpTree(), captured immediately: it shows the value at that moment, even if the
     /// script modifies it afterwards. An IQueryable query is limited on the server side; its SQL is returned separately.
     /// </summary>
-    public static (QueryResultSet ResultSet, string? Sql) Capture(object? value, int index, string? title, int maxRows, CancellationToken cancellationToken)
+    public static (QueryResultSet ResultSet, string? Sql) Capture(object? value, int index, string? title, int maxRows, CancellationToken cancellationToken, DumpFormat format = DumpFormat.Flat, int maxDepth = LinqExecutionConstants.DefaultExpandDepth)
+    {
+        var (limited, sql) = Limit(value, maxRows, cancellationToken);
+        var resultSet = DumpTableBuilder.Build(limited, index, title, maxDepth, maxRows, cancellationToken);
+
+        return (format == DumpFormat.Flat ? DumpTableFlattener.Flatten(resultSet, title) : resultSet, sql);
+    }
+
+    /// <summary>JSON of a DumpJson(); same server-side limit and SQL as <see cref="Capture"/>.</summary>
+    public static (string Json, string? Sql) CaptureJson(object? value, int maxRows, CancellationToken cancellationToken, int maxDepth = LinqExecutionConstants.DefaultExpandDepth)
+    {
+        var (limited, sql) = Limit(value, maxRows, cancellationToken);
+        return (DumpJsonWriter.Write(limited, maxDepth, maxRows, cancellationToken), sql);
+    }
+
+    private static (object? Value, string? Sql) Limit(object? value, int maxRows, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string? sql = null;
-        if (value is IQueryable queryable)
-        {
-            sql = TryGetSql(queryable);
+        if (value is not IQueryable queryable)
+            return (value, null);
 
-            // Limit applied on the server side (TOP), one extra row to know whether it was reached.
-            value = QueryableTake.MakeGenericMethod(queryable.ElementType).Invoke(null, [queryable, maxRows + 1]);
-        }
-
-        return (ToResultSet(value, index, title, maxRows, cancellationToken), sql);
+        // Limit applied on the server side (TOP), one extra row to know whether it was reached.
+        var limited = QueryableTake.MakeGenericMethod(queryable.ElementType).Invoke(null, [queryable, maxRows + 1]);
+        return (limited, TryGetSql(queryable));
     }
 
     private static string? TryGetSql(IQueryable queryable)
@@ -53,106 +63,16 @@ internal static class LinqResultConverter
         }
     }
 
-    // ---------- Conversion to grid ----------
-
-    private static QueryResultSet ToResultSet(object? value, int index, string? title, int maxRows, CancellationToken cancellationToken)
-    {
-        // A single value (Count(), First()...) is displayed as a one-column row.
-        if (value is null or string || value is not IEnumerable items || IsScalar(value.GetType()))
-            return Build(ElementTypeOf(value?.GetType()), [value], isTruncated: false, index, title);
-
-        List<object?> rows = [];
-        var isTruncated = false;
-
-        foreach (var item in items)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (rows.Count == maxRows)
-            {
-                isTruncated = true;
-                break;
-            }
-
-            rows.Add(item);
-        }
-
-        var elementType = EnumerableElementType(value.GetType()) is { } declared && declared != typeof(object)
-            ? declared
-            : rows.FirstOrDefault(r => r is not null)?.GetType() ?? typeof(object);
-
-        return Build(elementType, rows, isTruncated, index, title);
-    }
-
-    private static QueryResultSet Build(Type elementType, IReadOnlyList<object?> items, bool isTruncated, int index, string? title)
-    {
-        if (items.Any(i => i is not null) && items.All(i => i is null || AsPairs(i) is not null))
-            return BuildFromDictionaries(items, isTruncated, index, title);
-
-        if (IsScalar(elementType))
-        {
-            var column = new QueryResultColumn(LinqExecutionConstants.ScalarColumn, FriendlyName(elementType));
-            var scalarRows = items.Select((item, i) => new QueryResultRow(i + 1, [Format(item)])).ToArray();
-            return new QueryResultSet(index, [column], scalarRows, isTruncated, title);
-        }
-
-        var properties = elementType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            // Navigations of the generated entities are not browsable: a grid only shows columns.
-            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<BrowsableAttribute>() is not { Browsable: false })
-            .ToArray();
-
-        var columns = properties.Select(p => new QueryResultColumn(p.Name, FriendlyName(p.PropertyType))).ToArray();
-        var rows = items.Select((item, i) => new QueryResultRow(i + 1, properties.Select(p => item is null ? null : Format(p.GetValue(item))).ToArray())).ToArray();
-
-        return new QueryResultSet(index, columns, rows, isTruncated, title);
-    }
-
-    // Dynamic columns: ordered union of the keys of all rows (a missing key = empty cell).
-    private static QueryResultSet BuildFromDictionaries(IReadOnlyList<object?> items, bool isTruncated, int index, string? title)
-    {
-        var data = items.Select(i => (i is null ? Enumerable.Empty<KeyValuePair<string, object?>>() : AsPairs(i)!).ToList()).ToList();
-
-        var names = data.SelectMany(d => d.Select(p => p.Key)).Distinct().ToList();
-        var columns = names
-            .Select(n => new QueryResultColumn(n, FriendlyName(data.SelectMany(d => d).FirstOrDefault(p => p.Key == n && p.Value is not null).Value?.GetType() ?? typeof(object))))
-            .ToArray();
-
-        var rows = data
-            .Select((d, i) =>
-            {
-                var values = d.GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value);
-                return new QueryResultRow(i + 1, names.Select(n => values.TryGetValue(n, out var v) ? Format(v) : null).ToArray());
-            })
-            .ToArray();
-
-        return new QueryResultSet(index, columns, rows, isTruncated, title);
-    }
-
-    private static IEnumerable<KeyValuePair<string, object?>>? AsPairs(object item) => item switch
+    internal static IEnumerable<KeyValuePair<string, object?>>? AsPairs(object item) => item switch
     {
         IDictionary<string, object?> d => d,
-        IDictionary d => d.Cast<DictionaryEntry>().Select(e => new KeyValuePair<string, object?>(Convert.ToString(e.Key, CultureInfo.InvariantCulture) ?? string.Empty, e.Value)),
+        // By the keys: a Dictionary<string, int> enumerated as IEnumerable gives KeyValuePair, not DictionaryEntry.
+        IDictionary d => d.Keys.Cast<object>().Select(k => new KeyValuePair<string, object?>(Convert.ToString(k, CultureInfo.InvariantCulture) ?? string.Empty, d[k])),
         _ => null,
     };
 
-    private static Type ElementTypeOf(Type? type) => type ?? typeof(object);
-
-    private static Type? EnumerableElementType(Type type)
-        => type.GetInterfaces().Append(type)
-               .FirstOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-               ?.GetGenericArguments()[0];
-
-    private static bool IsScalar(Type type)
-    {
-        var underlying = Nullable.GetUnderlyingType(type) ?? type;
-        return underlying.IsPrimitive || underlying.IsEnum || underlying == typeof(object)
-            || underlying == typeof(string) || underlying == typeof(decimal) || underlying == typeof(byte[])
-            || underlying == typeof(DateTime) || underlying == typeof(DateTimeOffset) || underlying == typeof(DateOnly)
-            || underlying == typeof(TimeOnly) || underlying == typeof(TimeSpan) || underlying == typeof(Guid);
-    }
-
     /// <summary>Short C# name: int?, string, List&lt;Commande&gt;...</summary>
-    private static string FriendlyName(Type type)
+    internal static string FriendlyName(Type type)
     {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
             return FriendlyName(underlying) + "?";
@@ -183,7 +103,7 @@ internal static class LinqResultConverter
     }
 
     /// <summary>Same display conventions as the SQL execution.</summary>
-    private static string? Format(object? value) => value switch
+    internal static string? Format(object? value) => value switch
     {
         null => null,
         string s => s,
