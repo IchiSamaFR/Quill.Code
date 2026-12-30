@@ -103,8 +103,9 @@ public class EfModelGeneratorTests
 
         var navigation = lesson.FindNavigation("Prof")!;
         Assert.Equal("Prof", navigation.TargetEntityType.ClrType.Name);
-        Assert.Equal("Classes", navigation.Inverse!.Name);
-        Assert.NotNull(lesson.FindNavigation("Remplacant"));
+        // Two keys to Prof: each collection is suffixed with its reference.
+        Assert.Equal("Classes_Prof", navigation.Inverse!.Name);
+        Assert.Equal("Classes_Remplacant", lesson.FindNavigation("Remplacant")!.Inverse!.Name);
     }
 
     // ---------- Building ----------

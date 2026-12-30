@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
 using Quill.Code.CSharp.Roslyn;
 using Quill.Code.Editing;
+using System.Text;
 
 namespace Quill.Code.CSharp.Features;
 
@@ -28,8 +29,29 @@ internal static class CSharpFormattingEngine
             .WithChangedOption(FormattingOptions.TabSize, LanguageNames.CSharp, options.IndentSize)
             .WithChangedOption(FormattingOptions.NewLine, LanguageNames.CSharp, options.NewLine);
 
-        return Formatter.Format(root, workspace, formatting, cancellationToken).ToFullString();
+        return WriteWithNewLine(Formatter.Format(root, workspace, formatting, cancellationToken), options.NewLine);
     }
+
+    /// <summary>
+    /// Roslyn only writes FormattingOptions.NewLine where it changes the spacing: the other line breaks are rewritten
+    /// here. Those inside a token (verbatim or raw string) are part of its value and stay as written.
+    /// </summary>
+    private static string WriteWithNewLine(SyntaxNode root, string newLine)
+    {
+        var builder = new StringBuilder(root.FullSpan.Length);
+
+        foreach (var token in root.DescendantTokens())
+        {
+            builder.Append(ReplaceLineBreaks(token.LeadingTrivia.ToFullString(), newLine))
+                   .Append(token.Text)
+                   .Append(ReplaceLineBreaks(token.TrailingTrivia.ToFullString(), newLine));
+        }
+
+        return builder.ToString();
+    }
+
+    private static string ReplaceLineBreaks(string trivia, string newLine)
+        => trivia.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", newLine, StringComparison.Ordinal);
 
     /// <summary>
     /// Roslyn keeps "a(); b();" on one line: each statement following another on the same line moves to its own.

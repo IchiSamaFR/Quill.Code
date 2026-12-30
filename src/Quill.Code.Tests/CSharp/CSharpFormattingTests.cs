@@ -36,4 +36,10 @@ public sealed class CSharpFormattingTests
         => Assert.Equal(
             "if (true)\r\n{\r\n\treturn;\r\n}",
             await _service.FormatAsync("if (true)\n{\nreturn;\n}", new CodeEditingOptions { UseTabs = true, NewLine = "\r\n" }));
+
+    [Fact]
+    public async Task Format_RewritesLineBreaksExceptInStrings()
+        => Assert.Equal(
+            "/* a\n b */\nvar x = @\"1\r\n2\";\nvar y = 1;",
+            await _service.FormatAsync("/* a\r\n b */\r\nvar x = @\"1\r\n2\";\r\nvar y = 1;"));
 }
