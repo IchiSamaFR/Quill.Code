@@ -16,6 +16,7 @@ namespace Quill.Code.CSharp.Linq.Execution;
 internal sealed class DumpTableBuilder
 {
     private readonly int _maxDepth;
+    private readonly int _maxRows;
     private readonly CancellationToken _cancellationToken;
     private readonly CircularReferenceDetector _references = new();
 
@@ -25,7 +26,7 @@ internal sealed class DumpTableBuilder
     private DumpTableBuilder(int maxDepth, int maxRows, CancellationToken cancellationToken)
     {
         _maxDepth = Math.Clamp(maxDepth, 1, MaxExpandDepth);
-        _nestedRowsLeft = maxRows;
+        _maxRows = _nestedRowsLeft = maxRows;
         _cancellationToken = cancellationToken;
     }
 
@@ -48,6 +49,7 @@ internal sealed class DumpTableBuilder
     private QueryResultSet Table(IReadOnlyList<object?> items, Type? elementType, int depth, int index, string? title, bool isTruncated, bool isRecord)
     {
         List<string> names = [];
+        Dictionary<string, int> indexes = new(StringComparer.Ordinal);
         Dictionary<string, Type> types = new(StringComparer.Ordinal);
         var records = new List<IReadOnlyList<DumpMember>>(items.Count);
 
@@ -83,11 +85,14 @@ internal sealed class DumpTableBuilder
             }
         }
 
+        for (var i = 0; i < names.Count; i++)
+            indexes.Add(names[i], i);
+
         var rows = new List<QueryResultRow>(items.Count);
         for (var i = 0; i < items.Count; i++)
         {
             _cancellationToken.ThrowIfCancellationRequested();
-            rows.Add(Row(i + 1, items[i], records[i], names, depth));
+            rows.Add(Row(i + 1, items[i], records[i], indexes, depth));
         }
 
         // Simple items keep their declared type, even when the first one is null.
@@ -99,11 +104,11 @@ internal sealed class DumpTableBuilder
     }
 
     /// <summary>Members of an item; a simple value (or a collection) is a single "Value" member.</summary>
-    private IReadOnlyList<DumpMember> Members(object? item)
+    private List<DumpMember> Members(object? item)
     {
         if (item is not null && !TypeInspector.IsLeaf(item) && (item is not IEnumerable || IsRecordLike(item)))
         {
-            var members = ObjectInspector.Read(item);
+            var members = ObjectInspector.Read(item, _maxRows).Where(m => !_references.LeadsBack(m)).ToList();
             if (members.Count > 0)
                 return members;
         }
@@ -111,9 +116,9 @@ internal sealed class DumpTableBuilder
         return [new DumpMember(ScalarColumn, item, item?.GetType() ?? typeof(object))];
     }
 
-    private QueryResultRow Row(int number, object? item, IReadOnlyList<DumpMember> members, List<string> names, int depth)
+    private QueryResultRow Row(int number, object? item, IReadOnlyList<DumpMember> members, Dictionary<string, int> indexes, int depth)
     {
-        var cells = new string?[names.Count];
+        var cells = new string?[indexes.Count];
         QueryResultSet?[]? nested = null;
 
         // A "Value" row holds the item itself, which must not be seen as its own ancestor.
@@ -123,12 +128,12 @@ internal sealed class DumpTableBuilder
 
         foreach (var member in members)
         {
-            var column = names.IndexOf(member.Name);
+            var column = indexes[member.Name];
             var (text, table) = member.Error is null ? Cell(member.Value, depth) : (member.Error, null);
             cells[column] = text;
 
             if (table is not null)
-                (nested ??= new QueryResultSet?[names.Count])[column] = table;
+                (nested ??= new QueryResultSet?[indexes.Count])[column] = table;
         }
 
         if (isObject)
@@ -158,7 +163,7 @@ internal sealed class DumpTableBuilder
 
             if (!isCollection)
             {
-                return ObjectInspector.Read(value).Count == 0
+                return ObjectInspector.Read(value, _maxRows).Count == 0
                     ? (value.ToString(), null)
                     : (TypeLabel(value.GetType()), Table([value], null, depth + 1, 1, null, isTruncated: false, isRecord: true));
             }

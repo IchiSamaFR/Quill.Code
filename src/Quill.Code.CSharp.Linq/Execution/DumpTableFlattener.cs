@@ -91,7 +91,7 @@ internal static class DumpTableFlattener
         }
 
         if (nested.IsTruncated)
-            AddCell(node.Child("[...]"), typeName, RowLimitReached, null, cells);
+            AddCell(node.Child(MoreItems), typeName, RowLimitReached, null, cells);
     }
 
     // A null or empty member gets no column of its own when other rows unfold it.

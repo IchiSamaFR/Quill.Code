@@ -39,6 +39,9 @@ internal static class LinqExecutionConstants
     /// <summary>Value shown for a nested collection once the row limit is used up.</summary>
     internal const string RowLimitReached = "(row limit reached)";
 
+    /// <summary>Column or property standing for the items beyond the limit.</summary>
+    internal const string MoreItems = "[...]";
+
     /// <summary>Value shown for a nested query, which is not run.</summary>
     internal const string QueryNotRun = "(query not executed)";
 }

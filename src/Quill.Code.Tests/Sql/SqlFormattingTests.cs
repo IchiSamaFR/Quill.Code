@@ -102,6 +102,31 @@ public sealed class SqlFormattingTests
         Assert.Equal("SELECT a / b", await FormatAsync("SQL Server", "SELECT a\n/\nb"));
     }
 
+    [Fact]
+    public async Task LineBreaks_AreRewrittenExceptInStrings()
+        => Assert.Equal(
+            "/* a\n b */\nSELECT 'a\r\nb'\n",
+            await _service.FormatAsync("/* a\r\n b */\r\nselect 'a\r\nb'\r\n"));
+
+    [Fact]
+    public async Task Semicolon_StaysAfterEndButNotBeforeWith()
+        => Assert.Equal(
+            "BEGIN\n    SELECT 1;\nEND;\nGO\n;\nWITH c AS (\n    SELECT 1 a\n)\nSELECT *\nFROM c",
+            await _service.FormatAsync("BEGIN\nSELECT 1;\nEND;\nGO\n;WITH c AS (SELECT 1 a) SELECT * FROM c"));
+
+    [Fact]
+    public async Task CompoundEnd_StaysOnOneLine()
+        => Assert.Equal(
+            "BEGIN\n    IF a = 1 THEN NULL;\n    END IF;\nEND;\n/",
+            await FormatAsync("Oracle", "BEGIN\nIF a = 1 THEN\nNULL;\nEND IF;\nEND;\n/"));
+
+    [Fact]
+    public async Task Statements_KeepTheirLineButColumnsDoNotStartOne()
+    {
+        Assert.Equal("SELECT 1\nRAISERROR('x', 16, 1)\nWAITFOR DELAY '0:0:1'", await _service.FormatAsync("SELECT 1\nRAISERROR('x',16,1)\nWAITFOR DELAY '0:0:1'"));
+        Assert.Equal("SELECT day,\n    open,\n    close\nFROM t", await FormatAsync("SQLite", "SELECT day,\nopen,\nclose\nFROM t"));
+    }
+
     private static Task<string> FormatAsync(string dialect, string sql)
     {
         SqlDialect[] dialects = [SqlServerDialect.Instance, MySqlDialect.Instance, PostgreSqlDialect.Instance, OracleDialect.Instance, SqliteDialect.Instance];

@@ -167,7 +167,7 @@ public sealed class CodeEditingTests
     public void MoveLines_SelectionEndingAtNextLineStart_StaysInDocument()
     {
         const string text = "a\nb\nc";
-        var selection = new TextSelection(2, 4); // "b\n" : fin au debut de la derniere ligne
+        var selection = new TextSelection(2, 4); // "b\n": ends at the start of the last line
 
         var down = CodeEditing.MoveLines(text, selection, up: false)!;
         Assert.Equal("a\nc\nb", down.Apply(text));

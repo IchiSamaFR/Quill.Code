@@ -17,15 +17,18 @@ internal sealed class DumpJsonWriter
 {
     private readonly Utf8JsonWriter _writer;
     private readonly int _maxDepth;
+    private readonly int _maxRows;
     private readonly CancellationToken _cancellationToken;
     private readonly CircularReferenceDetector _references = new();
+
+    // Shared by the nested collections; as in the tables, the root list has its own limit.
     private int _itemsLeft;
 
     private DumpJsonWriter(Utf8JsonWriter writer, int maxDepth, int maxRows, CancellationToken cancellationToken)
     {
         _writer = writer;
         _maxDepth = Math.Clamp(maxDepth, 1, MaxExpandDepth);
-        _itemsLeft = maxRows;
+        _maxRows = _itemsLeft = maxRows;
         _cancellationToken = cancellationToken;
     }
 
@@ -42,14 +45,14 @@ internal sealed class DumpJsonWriter
 
             // The root list is not a level, as in the tables.
             var isList = value is IEnumerable && !TypeInspector.IsLeaf(value) && LinqResultConverter.AsPairs(value) is null && !ObjectInspector.IsGrouping(value);
-            json.Value(value, isList ? 1 : 0, inArray: false);
+            json.Value(value, isList ? 1 : 0, inArray: false, isRoot: true);
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
     /// <param name="depth">Object level holding the value.</param>
-    private void Value(object? value, int depth, bool inArray)
+    private void Value(object? value, int depth, bool inArray, bool isRoot = false)
     {
         _cancellationToken.ThrowIfCancellationRequested();
 
@@ -89,8 +92,9 @@ internal sealed class DumpJsonWriter
                 }
                 else
                 {
-                    (items, isTruncated) = CollectionInspector.Read(source, _itemsLeft, _cancellationToken);
-                    _itemsLeft -= items.Count;
+                    (items, isTruncated) = CollectionInspector.Read(source, isRoot ? _maxRows : _itemsLeft, _cancellationToken);
+                    if (!isRoot)
+                        _itemsLeft -= items.Count;
                     depth = level;
                 }
             }
@@ -100,7 +104,7 @@ internal sealed class DumpJsonWriter
                 depth = inArray ? depth : depth + 1;
                 if (depth > _maxDepth)
                     text = MaxDepthReached;
-                else if ((members = ObjectInspector.Read(value)).Count == 0)
+                else if ((members = ObjectInspector.Read(value, _maxRows).Where(m => !_references.LeadsBack(m)).ToList()).Count == 0)
                     (text, members) = (value.ToString(), null);
             }
         }

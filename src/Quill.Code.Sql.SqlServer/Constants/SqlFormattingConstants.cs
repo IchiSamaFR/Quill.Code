@@ -20,7 +20,14 @@ internal static class SqlFormattingConstants
     /// <summary>Statement starts moved to a new line only where the author put them (ALTER ... DROP COLUMN stays on one line).</summary>
     internal static readonly FrozenSet<string> SoftStatements = new[]
     {
-        "ALTER", "CALL", "COMMIT", "CREATE", "DROP", "EXEC", "EXECUTE", "RETURN", "ROLLBACK", "TRUNCATE", "USE",
+        "ALTER", "BREAK", "CALL", "CLOSE", "COMMIT", "CONTINUE", "CREATE", "DEALLOCATE", "DENY", "DROP", "EXEC", "EXECUTE",
+        "GRANT", "OPEN", "RAISERROR", "RETURN", "REVOKE", "ROLLBACK", "THROW", "TRUNCATE", "USE", "WAITFOR",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Words after END closing a compound statement (END IF;).</summary>
+    internal static readonly FrozenSet<string> CompoundEnds = new[]
+    {
+        "IF", "LOOP", "CASE", "WHILE", "REPEAT",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Words before JOIN / APPLY (LEFT OUTER JOIN, CROSS APPLY).</summary>
@@ -42,6 +49,7 @@ internal static class SqlFormattingConstants
         "PRINT", "FROM", "WHERE", "GROUP", "ORDER", "HAVING", "UNION", "EXCEPT", "INTERSECT", "MINUS", "VALUES", "JOIN",
         "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "LIMIT", "OFFSET", "FETCH", "RETURNING", "ALTER", "CALL",
         "COMMIT", "CREATE", "DROP", "EXEC", "EXECUTE", "RETURN", "ROLLBACK", "TRUNCATE", "USE", "GO",
+        "BREAK", "CLOSE", "CONTINUE", "DEALLOCATE", "DENY", "GRANT", "OPEN", "RAISERROR", "REVOKE", "THROW", "WAITFOR",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Characters of the operators spaced by the formatter; any other symbol (`, :, ?...) keeps the author's spacing.</summary>

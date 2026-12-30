@@ -24,15 +24,10 @@ internal static class SqlFormatter
         if (tokens.Count == 0)
             return text;
 
-        var writer = new Writer(options.IndentUnit);
+        var writer = new Writer(options.IndentUnit, options.NewLine);
         new Run(tokens, writer, dialect).Execute();
 
-        // A comment or string may hold "\r\n": every line break is rewritten with options.NewLine.
-        var result = writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
-        if (text.EndsWith('\n'))
-            result += "\n";
-
-        return options.NewLine == "\n" ? result : result.Replace("\n", options.NewLine, StringComparison.Ordinal);
+        return text.EndsWith('\n') ? writer + options.NewLine : writer.ToString();
     }
 
     /// <summary>Lexer tokens with their leading spacing; multi-character operators and <c>$1</c> put back together.</summary>
@@ -139,7 +134,8 @@ internal static class SqlFormatter
                 var token = tokens[i];
                 _hasEndedStatement = false;
 
-                if (_isBreakPending && !(token.IsComment && token.NewLinesBefore == 0))
+                // "END;" stays together, unlike the ";" of a next line (;WITH).
+                if (_isBreakPending && !(token.NewLinesBefore == 0 && (token.IsComment || token.Kind == SqlTokenKind.Semicolon)))
                 {
                     _isBreakPending = false;
                     writer.BreakLine(Current.Indent, token.NewLinesBefore);
@@ -211,7 +207,7 @@ internal static class SqlFormatter
             if (token.NewLinesBefore > 0 || _previous is null)
                 writer.BreakLine(indent, token.NewLinesBefore);
 
-            writer.Write(token.Text, space: !writer.AtLineStart);
+            writer.WriteComment(token.Text, space: !writer.AtLineStart);
             _previous = token;
             _previousIsUnary = false;
 
@@ -245,6 +241,8 @@ internal static class SqlFormatter
                 if (word == "END")
                     scope.Cases.Pop();
                 WriteKeyword(index);
+                if (word == "END" && IsCompoundEnd(index))
+                    WriteKeyword(++index);
                 return index;
             }
 
@@ -283,6 +281,13 @@ internal static class SqlFormatter
                     _blockDepth++;
                     scope.Indent = _blockDepth;
                     EndStatement();
+                    return index;
+
+                // Its opening IF / LOOP did not indent anything.
+                case "END" when IsCompoundEnd(index):
+                    StatementBreak(token);
+                    WriteKeyword(index);
+                    WriteKeyword(++index);
                     return index;
 
                 case "END":
@@ -378,7 +383,9 @@ internal static class SqlFormatter
                 return index;
             }
 
-            if (SoftStatements.Contains(word) && (token.NewLinesBefore > 0 || _atStatementStart))
+            // After a comma, an operator or SELECT, it is a column (SELECT day, open, close).
+            var isOperand = _previous?.Kind is SqlTokenKind.Comma or SqlTokenKind.Operator || previousWord == "SELECT";
+            if (SoftStatements.Contains(word) && (_atStatementStart || (token.NewLinesBefore > 0 && !isOperand)))
             {
                 StatementBreak(token);
                 WriteKeyword(index);
@@ -548,6 +555,16 @@ internal static class SqlFormatter
         private bool IsNext(int index, params string[] words)
             => index + 1 < tokens.Count && words.Any(tokens[index + 1].IsWord);
 
+        /// <summary>END IF; or END LOOP label; (PL/SQL, MySQL), not the END of a T-SQL block followed by an IF statement.</summary>
+        private bool IsCompoundEnd(int index)
+        {
+            if (index + 1 >= tokens.Count || !CompoundEnds.Contains(tokens[index + 1].Text))
+                return false;
+
+            var end = index + 2 < tokens.Count && tokens[index + 2].Kind == SqlTokenKind.Word ? index + 3 : index + 2;
+            return end < tokens.Count && tokens[end].Kind == SqlTokenKind.Semicolon;
+        }
+
         /// <summary>WITH of a table expression (cte AS (, cte (columns), RECURSIVE), not WITH (NOLOCK) nor WITH TIES.</summary>
         private bool IsCteAhead(int index)
             => index + 2 < tokens.Count
@@ -570,10 +587,13 @@ internal static class SqlFormatter
     }
 
     /// <summary>Output: a line's indentation is only written with its first token (no trailing whitespace).</summary>
-    private sealed class Writer(string indentUnit)
+    private sealed class Writer(string indentUnit, string newLine)
     {
         private readonly StringBuilder _builder = new();
         private int _pendingIndent;
+
+        /// <summary>Line breaks since the last token.</summary>
+        private int _newLines;
 
         public bool AtLineStart { get; private set; } = true;
 
@@ -592,15 +612,19 @@ internal static class SqlFormatter
 
             if (!AtLineStart)
             {
-                _builder.Append('\n');
+                AppendNewLine();
                 AtLineStart = true;
             }
 
-            if (authorNewLines >= 2 && !EndsWithEmptyLine())
-                _builder.Append('\n');
+            if (authorNewLines >= 2 && _newLines < 2)
+                AppendNewLine();
 
             _pendingIndent = LineIndent = indent;
         }
+
+        /// <summary>Its line breaks follow the document, unlike those of a string, which are part of its value.</summary>
+        public void WriteComment(string text, bool space)
+            => Write(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", newLine, StringComparison.Ordinal), space);
 
         public void Write(string text, bool space)
         {
@@ -616,10 +640,15 @@ internal static class SqlFormatter
             }
 
             _builder.Append(text);
+            _newLines = 0;
         }
 
-        private bool EndsWithEmptyLine() => _builder.Length >= 2 && _builder[^1] == '\n' && _builder[^2] == '\n';
+        private void AppendNewLine()
+        {
+            _builder.Append(newLine);
+            _newLines++;
+        }
 
-        public override string ToString() => _builder.ToString().TrimEnd('\n', ' ', '\t');
+        public override string ToString() => _builder.ToString().TrimEnd('\r', '\n', ' ', '\t');
     }
 }

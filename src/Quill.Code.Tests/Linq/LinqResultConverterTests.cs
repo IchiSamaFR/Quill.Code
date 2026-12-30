@@ -1,5 +1,6 @@
 ﻿using Quill.Code.CSharp.Linq.Execution;
 using Quill.Code.Execution;
+using System.ComponentModel;
 
 namespace Quill.Code.Tests.Linq;
 
@@ -9,6 +10,56 @@ public class LinqResultConverterTests
     {
         public Node? Next { get; set; }
         public int Failing => throw new NotSupportedException("nope");
+    }
+
+    private sealed class Parent
+    {
+        public int Id { get; set; }
+        [Browsable(false)]
+        public ICollection<Child> Children { get; } = [];
+    }
+
+    private sealed class Child
+    {
+        public int Id { get; set; }
+        [Browsable(false)]
+        public Parent? Parent { get; set; }
+    }
+
+    [Fact]
+    public void Navigations_DoNotGoBackToTheShownObject()
+    {
+        var parent = new Parent { Id = 1 };
+        parent.Children.Add(new Child { Id = 2, Parent = parent });
+        parent.Children.Add(new Child { Id = 3, Parent = parent });
+
+        var children = LinqResultConverter.Capture(parent.Children, 1, null, 100, CancellationToken.None).ResultSet;
+        var parents = LinqResultConverter.Capture(parent, 1, null, 100, CancellationToken.None).ResultSet;
+        var json = LinqResultConverter.CaptureJson(parent.Children, 100, CancellationToken.None).Json;
+
+        Assert.Equal(["Id", "Parent.Id"], children.Columns.Select(c => c.Name));
+        Assert.Equal(["Id", "Children[0].Id", "Children[1].Id"], parents.Columns.Select(c => c.Name));
+        Assert.Equal("""[{"Id":2,"Parent":{"Id":1}},{"Id":3,"Parent":{"Id":1}}]""", System.Text.Json.Nodes.JsonNode.Parse(json)!.ToJsonString());
+    }
+
+    [Fact]
+    public void Dictionary_StopsAtTheRowLimit()
+    {
+        var value = new { D = Enumerable.Range(0, 10).ToDictionary(i => i) };
+
+        var table = LinqResultConverter.Capture(value, 1, null, maxRows: 2, CancellationToken.None).ResultSet;
+
+        Assert.Equal(["0", "1", "(row limit reached)"], Assert.Single(table.Rows).Cells);
+    }
+
+    [Fact]
+    public void Json_RootRowsDoNotUseTheLimitOfNestedItems()
+    {
+        var value = new[] { new { L = new[] { 1 } }, new { L = new[] { 2 } } };
+
+        var (json, _) = LinqResultConverter.CaptureJson(value, maxRows: 2, CancellationToken.None);
+
+        Assert.Equal("""[{"L":[1]},{"L":[2]}]""", System.Text.Json.Nodes.JsonNode.Parse(json)!.ToJsonString());
     }
 
     [Fact]
