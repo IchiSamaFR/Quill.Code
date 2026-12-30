@@ -48,6 +48,9 @@ public sealed class SqlDialect
     /// <summary>Word that, alone on its line, separates two batches (<c>GO</c>); null if not applicable.</summary>
     public string? BatchSeparator { get; init; }
 
+    /// <summary>True if a <c>/</c> alone on its line ends a block (Oracle, as in SQL*Plus).</summary>
+    public bool SlashLineEndsBlock { get; init; }
+
     /// <summary>True if <c>USE database</c> changes the current database.</summary>
     public bool HasUseStatement { get; init; }
 
@@ -68,6 +71,12 @@ public sealed class SqlDialect
 
     /// <summary>True if <c>$$text$$</c> and <c>$tag$text$tag$</c> are strings (PostgreSQL).</summary>
     public bool DollarQuotedStrings { get; init; }
+
+    /// <summary>True if <c>E'text'</c> is a string where backslash escapes the next character (PostgreSQL).</summary>
+    public bool EscapeStrings { get; init; }
+
+    /// <summary>True if <c>q'[text]'</c> is a string with a chosen delimiter, without escaping (Oracle).</summary>
+    public bool AlternativeQuotedStrings { get; init; }
 
     /// <summary>Suggested keywords; an identifier that is one of them gets delimited.</summary>
     public IReadOnlyList<string> Keywords { get; init; } = SqlStandardKeywords.Keywords;

@@ -58,6 +58,20 @@ public static class SqlLexer
                 continue;
             }
 
+            if (c is 'E' or 'e' && next == '\'' && dialect.EscapeStrings)
+            {
+                i++;
+                var closed = SkipDelimited(text, ref i, '\'', backslashEscapes: true);
+                tokens.Add(new SqlToken(SqlTokenKind.String, start, i - start, closed));
+                continue;
+            }
+
+            if (dialect.AlternativeQuotedStrings && TrySkipAlternativeQuoted(text, ref i, out var isAlternativeClosed))
+            {
+                tokens.Add(new SqlToken(SqlTokenKind.String, start, i - start, isAlternativeClosed));
+                continue;
+            }
+
             if (c == '$' && dialect.DollarQuotedStrings && TrySkipDollarQuoted(text, ref i, out var isDollarClosed))
             {
                 tokens.Add(new SqlToken(SqlTokenKind.String, start, i - start, isDollarClosed));
@@ -159,6 +173,29 @@ public static class SqlLexer
         var close = text.IndexOf(tag, tagEnd + 1, StringComparison.Ordinal);
         isClosed = close >= 0;
         i = isClosed ? close + tag.Length : text.Length;
+        return true;
+    }
+
+    /// <summary>q'[text]' or nq'[text]': ends at the closing delimiter followed by a quote; false if none starts here.</summary>
+    private static bool TrySkipAlternativeQuoted(string text, ref int i, out bool isClosed)
+    {
+        isClosed = false;
+        var q = text[i] is 'n' or 'N' ? i + 1 : i;
+        if (q + 2 >= text.Length || text[q] is not ('q' or 'Q') || text[q + 1] != '\'')
+            return false;
+
+        var close = text[q + 2] switch
+        {
+            '[' => ']',
+            '(' => ')',
+            '{' => '}',
+            '<' => '>',
+            var other => other,
+        };
+
+        var end = text.IndexOf($"{close}'", q + 3, StringComparison.Ordinal);
+        isClosed = end >= 0;
+        i = isClosed ? end + 2 : text.Length;
         return true;
     }
 

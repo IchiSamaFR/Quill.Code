@@ -46,15 +46,13 @@ internal static class SqlFormatter
             var gap = text.AsSpan(end, token.Start - end);
             var value = token.GetText(text);
 
-            if (gap.IsEmpty && tokens.Count > 0 && tokens[^1] is { } previous
-                && (previous.Kind == SqlTokenKind.Operator && token.Kind == SqlTokenKind.Operator && MultiCharOperators.Contains(previous.Text + value)
-                    || previous is { Kind: SqlTokenKind.Operator, Text: "$" } && token.Kind == SqlTokenKind.Number))
+            var joinedKind = gap.IsEmpty && tokens.Count > 0
+                ? JoinedKind(tokens[^1], token.Kind, value, token.End < text.Length ? text[token.End] : '\0')
+                : null;
+
+            if (joinedKind is { } kind)
             {
-                tokens[^1] = previous with
-                {
-                    Kind = token.Kind == SqlTokenKind.Number ? SqlTokenKind.Variable : SqlTokenKind.Operator,
-                    Text = previous.Text + value,
-                };
+                tokens[^1] = tokens[^1] with { Kind = kind, Text = tokens[^1].Text + value };
             }
             else
             {
@@ -66,6 +64,29 @@ internal static class SqlFormatter
 
         return tokens;
     }
+
+    /// <summary>Kind of the token made of <paramref name="previous"/> and the one touching it; null if they are two tokens.</summary>
+    private static SqlTokenKind? JoinedKind(SqlFormatToken previous, SqlTokenKind kind, string value, char following)
+    {
+        // $1
+        if (previous is { Kind: SqlTokenKind.Operator, Text: "$" } && kind == SqlTokenKind.Number)
+            return SqlTokenKind.Variable;
+
+        // U&'text', U&"name"
+        if (previous.Kind == SqlTokenKind.Word && previous.IsWord("U") && value == "&" && following is '\'' or '"')
+            return SqlTokenKind.Word;
+
+        // No list of operators: whatever the engine, symbols written together stay together (<<, <=>, &&, @>, #>>...).
+        if (previous.Text + value == "::"
+            || (IsOperator(previous.Text) && IsOperator(value)
+                && (value is not ("+" or "-") || previous.Text.Any(c => SignJoiningChars.Contains(c, StringComparison.Ordinal)))))
+            return SqlTokenKind.Operator;
+
+        return null;
+    }
+
+    /// <summary>By the characters: the lexer takes a lone @ for a variable and a lone # for a word.</summary>
+    private static bool IsOperator(string text) => text.All(c => OperatorChars.Contains(c, StringComparison.Ordinal));
 
     /// <summary>Parenthesis level: the main query, a subquery or a plain expression.</summary>
     private sealed class Scope(bool isQuery, int indent, int openLineIndent)
@@ -147,6 +168,9 @@ internal static class SqlFormatter
                         if (_scopes.Count == 1)
                             EndStatement();
                         break;
+                    case SqlTokenKind.Operator when IsBlockEnd(i):
+                        WriteBlockEnd(token);
+                        break;
                     default:
                         KeepAuthorLineBreak(token);
                         Write(token, token.Text);
@@ -156,6 +180,25 @@ internal static class SqlFormatter
                 if (!_hasEndedStatement)
                     _atStatementStart = false;
             }
+        }
+
+        /// <summary>"/" alone on its line, in a dialect where it ends a block.</summary>
+        private bool IsBlockEnd(int index)
+            => dialect.SlashLineEndsBlock && tokens[index].Text == "/"
+               && (index == 0 || tokens[index].NewLinesBefore > 0)
+               && (index + 1 == tokens.Count || tokens[index + 1].NewLinesBefore > 0);
+
+        private void WriteBlockEnd(SqlFormatToken token)
+        {
+            // Whatever is still open ends here: the next statement starts from the margin.
+            while (_scopes.Count > 1)
+                _scopes.Pop();
+            Current.Cases.Clear();
+            Current.Indent = _blockDepth = 0;
+
+            StatementBreak(token);
+            Write(token, token.Text);
+            EndStatement();
         }
 
         private void WriteComment(SqlFormatToken token, int index)
@@ -218,6 +261,14 @@ internal static class SqlFormatter
             {
                 StatementBreak(token);
                 WriteKeyword(index);
+
+                // GO 5: the count only applies on the line of the separator.
+                if (index + 1 < tokens.Count && tokens[index + 1] is { Kind: SqlTokenKind.Number, NewLinesBefore: 0 } count)
+                {
+                    Write(count, count.Text);
+                    index++;
+                }
+
                 EndStatement();
                 return index;
             }
@@ -425,7 +476,14 @@ internal static class SqlFormatter
 
         private bool NeedsSpace(SqlFormatToken token)
         {
-            if (_previous is not { } previous || _previousIsUnary)
+            if (_previous is not { } previous)
+                return false;
+
+            // Two signs side by side would start a comment.
+            if (token.Text.StartsWith('-') && previous.Kind == SqlTokenKind.Operator && previous.Text.EndsWith('-'))
+                return true;
+
+            if (_previousIsUnary)
                 return false;
 
             // Symbol the dialect does not know (` in T-SQL, :name outside Oracle): spacing left as written.
@@ -436,6 +494,14 @@ internal static class SqlFormatter
                 || previous.Kind is SqlTokenKind.OpenParen or SqlTokenKind.Dot
                 || token.Text == "::" || previous.Text == "::")
                 return false;
+
+            // Prefixed string (X'1F', _utf8'a', U&'a'); a keyword is not a prefix (LIKE'a').
+            if (token.Kind is SqlTokenKind.String or SqlTokenKind.QuotedIdentifier && previous.Kind == SqlTokenKind.Word && !dialect.IsLanguageWord(previous.Text))
+                return token.HasSpaceBefore;
+
+            // tags@>x, data#>>'{a}': the lexer takes the first character of the operator for the end of the name.
+            if (token.Kind == SqlTokenKind.Operator && previous.Kind == SqlTokenKind.Word && previous.Text[^1] is '@' or '#')
+                return token.HasSpaceBefore;
 
             // Function or type: COUNT(*), NVARCHAR(10); otherwise the author's choice (IN (, Users (id)).
             if (token.Kind == SqlTokenKind.OpenParen && previous.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)

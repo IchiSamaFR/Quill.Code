@@ -15,6 +15,8 @@ public static class OracleDialect
         ExtraIdentifierChars = "$#",
         ParameterPrefix = ':',
         RowLimit = SqlRowLimitSyntax.FetchFirst,
+        SlashLineEndsBlock = true,
+        AlternativeQuotedStrings = true,
         ProcedureKeywords = ["CALL", "EXEC", "EXECUTE"],
         Keywords = [.. SqlStandardKeywords.Keywords, .. OracleKeywords.Keywords],
         DataTypes = [.. SqlStandardKeywords.DataTypes, .. OracleKeywords.DataTypes],

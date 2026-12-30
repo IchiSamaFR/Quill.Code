@@ -18,6 +18,7 @@ public static class PostgreSqlDialect
         ProcedureKeywords = ["CALL"],
         NestedBlockComments = true,
         DollarQuotedStrings = true,
+        EscapeStrings = true,
         Keywords = [.. SqlStandardKeywords.Keywords, .. PostgreSqlKeywords.Keywords],
         DataTypes = [.. SqlStandardKeywords.DataTypes, .. PostgreSqlKeywords.DataTypes],
         Functions = [.. SqlStandardKeywords.Functions, .. PostgreSqlKeywords.Functions],

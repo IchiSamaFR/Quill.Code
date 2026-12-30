@@ -47,9 +47,9 @@ internal static class SqlFormattingConstants
     /// <summary>Characters of the operators spaced by the formatter; any other symbol (`, :, ?...) keeps the author's spacing.</summary>
     internal const string SpacedOperatorChars = "=<>!+-*/%&|^~";
 
-    /// <summary>Operators the lexer returns one character at a time.</summary>
-    internal static readonly FrozenSet<string> MultiCharOperators = new[]
-    {
-        "::", "<=", ">=", "<>", "!=", "!<", "!>", "||", "+=", "-=", "*=", "/=", "%=", "=>", "->", "->>",
-    }.ToFrozenSet(StringComparer.Ordinal);
+    /// <summary>Characters of an operator, which the lexer returns one at a time.</summary>
+    internal const string OperatorChars = SpacedOperatorChars + "@#?";
+
+    /// <summary>An operator holding one of them may end with + or - (PostgreSQL rule); after any other, it is a sign (= -1).</summary>
+    internal const string SignJoiningChars = "~!@#%^&|?";
 }

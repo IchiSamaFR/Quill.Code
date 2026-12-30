@@ -55,7 +55,7 @@ internal static class EfModelGenerator
         IReadOnlyList<PropertyModel> ForeignKey,
         IReadOnlyList<PropertyModel> PrincipalKey,
         string Reference,
-        string Collection);
+        string? Collection);
 
     private sealed record PropertyModel(SqlColumn Source, string Name, string ClrType);
 
@@ -134,6 +134,7 @@ internal static class EfModelGenerator
             e => e,
             e => e.Properties.Select(p => p.Name.TrimStart('@')).Append(e.ClassName.TrimStart('@')).ToHashSet(StringComparer.Ordinal));
         var mapped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var identifying = new Dictionary<EntityModel, HashSet<EntityModel>>(ReferenceEqualityComparer.Instance);
         List<RelationModel> relations = [];
 
         foreach (var dependent in entities)
@@ -149,6 +150,17 @@ internal static class EfModelGenerator
                     continue;
                 }
 
+                // Primary keys referencing each other: EF rejects the cycle, the key closing it is ignored.
+                if (!ReferenceEquals(dependent, principal) && dependent.Keys.Count == columns.Length && columns.All(dependent.Keys.Contains))
+                {
+                    if (Reaches(identifying, principal, dependent))
+                        continue;
+
+                    if (!identifying.TryGetValue(dependent, out var references))
+                        identifying[dependent] = references = new(ReferenceEqualityComparer.Instance);
+                    references.Add(principal);
+                }
+
                 var reference = Unique(ReferenceName(columns, principal), usedNames[dependent]);
 
                 // Several keys to the same table, or a table referencing itself: the reference tells the collections apart.
@@ -156,20 +168,29 @@ internal static class EfModelGenerator
                     || foreignKeys.Count(k => string.Equals(k.ReferencedSchema, foreignKey.ReferencedSchema, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(k.ReferencedTable, foreignKey.ReferencedTable, StringComparison.OrdinalIgnoreCase)) > 1;
                 var plural = Plural(dependent.ClassName.TrimStart('@'));
-                var collection = Unique(isAmbiguous ? $"{plural}_{reference.TrimStart('@')}" : ToIdentifier(plural), usedNames[principal]);
+                // EF rejects a navigation to an entity without a key: only the reference is generated.
+                var collection = dependent.Keys.Count == 0
+                    ? null
+                    : Unique(isAmbiguous ? $"{plural}_{reference.TrimStart('@')}" : ToIdentifier(plural), usedNames[principal]);
 
                 var isRequired = columns.All(c => !c.Source.IsNullable);
                 var description = $"Foreign key {dependent.Source.QualifiedName}({string.Join(", ", foreignKey.Columns)}) → {principal.Source.QualifiedName}({string.Join(", ", foreignKey.ReferencedColumns)})";
                 var principalType = $"global::{GeneratedNamespace}.{principal.ClassName}";
 
                 dependent.Navigations.Add(new NavigationModel(reference, isRequired ? principalType : principalType + "?", isRequired ? " = null!;" : string.Empty, description));
-                principal.Navigations.Add(new NavigationModel(collection, $"global::System.Collections.Generic.ICollection<global::{GeneratedNamespace}.{dependent.ClassName}>", " = null!;", description));
+                if (collection is not null)
+                    principal.Navigations.Add(new NavigationModel(collection, $"global::System.Collections.Generic.ICollection<global::{GeneratedNamespace}.{dependent.ClassName}>", " = null!;", description));
                 relations.Add(new RelationModel(dependent, principal, columns, targets, reference, collection));
             }
         }
 
         return relations;
     }
+
+    /// <summary>True if <paramref name="to"/> is found by following <paramref name="edges"/> from <paramref name="from"/>.</summary>
+    private static bool Reaches(Dictionary<EntityModel, HashSet<EntityModel>> edges, EntityModel from, EntityModel to)
+        // Never endless: an edge closing a cycle is not added.
+        => ReferenceEquals(from, to) || (edges.TryGetValue(from, out var next) && next.Any(n => Reaches(edges, n, to)));
 
     /// <summary>
     /// Properties of both sides of <paramref name="foreignKey"/>, in the order of the primary key when it is the
@@ -383,7 +404,7 @@ internal static class EfModelGenerator
 
     private static void WriteRelation(StringBuilder code, RelationModel relation)
     {
-        code.Append(CultureInfo.InvariantCulture, $"        modelBuilder.Entity<{relation.Dependent.ClassName}>().HasOne(x => x.{relation.Reference}).WithMany(x => x.{relation.Collection})");
+        code.Append(CultureInfo.InvariantCulture, $"        modelBuilder.Entity<{relation.Dependent.ClassName}>().HasOne(x => x.{relation.Reference}).WithMany({(relation.Collection is null ? string.Empty : $"x => x.{relation.Collection}")})");
         code.Append(CultureInfo.InvariantCulture, $".HasForeignKey(x => {Selector(relation.ForeignKey)})");
 
         // A target other than the primary key becomes an alternate key.

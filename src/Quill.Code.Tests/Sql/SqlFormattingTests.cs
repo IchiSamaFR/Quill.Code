@@ -1,5 +1,9 @@
 ﻿using Quill.Code.Editing;
+using Quill.Code.Sql.Dialects;
+using Quill.Code.Sql.MySql;
 using Quill.Code.Sql.Oracle;
+using Quill.Code.Sql.PostgreSql;
+using Quill.Code.Sql.Sqlite;
 using Quill.Code.Sql.SqlServer;
 
 namespace Quill.Code.Tests.Sql;
@@ -51,6 +55,57 @@ public sealed class SqlFormattingTests
         var oracle = new SqlLanguageService(new SqlLanguageOptions { Dialect = OracleDialect.Instance });
 
         Assert.Equal("SELECT *\nFROM t\nWHERE id = :id", await oracle.FormatAsync("select * from t where id = :id"));
+    }
+
+    /// <summary>Already well spaced: anything changed would be a token cut or glued.</summary>
+    [Theory]
+    [InlineData("SQL Server", "a << 1")]
+    [InlineData("SQL Server", "a <> -1")]
+    [InlineData("SQL Server", "- -1")]
+    [InlineData("SQL Server", "1 - -1")]
+    [InlineData("SQL Server", "N'a'")]
+    [InlineData("MySQL", "a <=> b")]
+    [InlineData("MySQL", "a && b")]
+    [InlineData("MySQL", "_utf8mb4'a'")]
+    [InlineData("MySQL", "X'1F'")]
+    [InlineData("PostgreSQL", "a ~* 'x'")]
+    [InlineData("PostgreSQL", "a !~* 'x'")]
+    [InlineData("PostgreSQL", "a @> b")]
+    [InlineData("PostgreSQL", "a <@ b")]
+    [InlineData("PostgreSQL", "a@> b")]
+    [InlineData("PostgreSQL", "a #>> '{b}'")]
+    [InlineData("PostgreSQL", "a#>> '{b}'")]
+    [InlineData("PostgreSQL", "a #- '{b}'")]
+    [InlineData("PostgreSQL", "a -|- b")]
+    [InlineData("PostgreSQL", "a ->> 'b'")]
+    [InlineData("PostgreSQL", "a::int")]
+    [InlineData("PostgreSQL", "E'it\\'s and'")]
+    [InlineData("PostgreSQL", "U&'a'")]
+    [InlineData("SQLite", "a == b")]
+    [InlineData("Oracle", "q'[it's and]'")]
+    [InlineData("Oracle", "nq'!it's and!'")]
+    public async Task Operators_AndPrefixedStrings_AreNotCut(string dialect, string expression)
+        => Assert.Equal($"SELECT {expression}", await FormatAsync(dialect, $"SELECT {expression}"));
+
+    [Fact]
+    public async Task Signs_AreSeparatedFromTheOperator()
+        => Assert.Equal("SELECT a = -1", await _service.FormatAsync("select a=-1"));
+
+    [Fact]
+    public async Task BatchSeparator_KeepsItsCount()
+        => Assert.Equal("SELECT 1\nGO 5\nSELECT 2", await _service.FormatAsync("select 1\ngo 5\nselect 2"));
+
+    [Fact]
+    public async Task SlashLine_EndsTheBlockInOracleOnly()
+    {
+        Assert.EndsWith("\n/\nGRANT x TO u", await FormatAsync("Oracle", "BEGIN\nNULL;\nEND;\n/\nGRANT x TO u"), StringComparison.Ordinal);
+        Assert.Equal("SELECT a / b", await FormatAsync("SQL Server", "SELECT a\n/\nb"));
+    }
+
+    private static Task<string> FormatAsync(string dialect, string sql)
+    {
+        SqlDialect[] dialects = [SqlServerDialect.Instance, MySqlDialect.Instance, PostgreSqlDialect.Instance, OracleDialect.Instance, SqliteDialect.Instance];
+        return new SqlLanguageService(new SqlLanguageOptions { Dialect = dialects.Single(d => d.Name == dialect) }).FormatAsync(sql);
     }
 
     [Fact]

@@ -108,6 +108,26 @@ public class EfModelGeneratorTests
         Assert.Equal("Classes_Remplacant", lesson.FindNavigation("Remplacant")!.Inverse!.Name);
     }
 
+    [Fact]
+    public void ForeignKey_OfATableWithoutKey_GivesTheReferenceOnly()
+    {
+        using var context = CreateContext();
+        var log = context.Model.FindEntityType($"{EfModelConstants.GeneratedNamespace}.ProfLog")!;
+
+        Assert.Null(log.FindPrimaryKey());
+        Assert.Null(log.FindNavigation("Prof")!.Inverse);
+    }
+
+    [Fact]
+    public void ForeignKeys_BetweenPrimaryKeys_DoNotFormACycle()
+    {
+        using var context = CreateContext();
+        var left = context.Model.FindEntityType($"{EfModelConstants.GeneratedNamespace}.CycleA")!;
+        var right = context.Model.FindEntityType($"{EfModelConstants.GeneratedNamespace}.CycleB")!;
+
+        Assert.Single(left.GetForeignKeys().Concat(right.GetForeignKeys()));
+    }
+
     // ---------- Building ----------
 
     private static IEntityType Entity(string className)
@@ -181,6 +201,12 @@ public class EfModelGeneratorTests
                     new("FK_Classe_Prof", "ProfId", "dbo", "Prof", "Id"),
                     new("FK_Classe_Remplacant", "RemplacantId", "dbo", "Prof", "Id"),
                 ]),
+            Table("dbo", "ProfLog", Column("ProfId", "int", nullable: false))
+                .WithForeignKeys([new("FK_ProfLog_Prof", "ProfId", "dbo", "Prof", "Id")]),
+            Table("dbo", "CycleA", Column("Id", "int", nullable: false, key: 1))
+                .WithForeignKeys([new("FK_CycleA_CycleB", "Id", "dbo", "CycleB", "Id")]),
+            Table("dbo", "CycleB", Column("Id", "int", nullable: false, key: 1))
+                .WithForeignKeys([new("FK_CycleB_CycleA", "Id", "dbo", "CycleA", "Id")]),
             new SqlSchemaObject("dbo", "vActiveUsers", SqlSchemaObjectKind.View, [Column("Id", "nvarchar", nullable: false), Column("Email", "nvarchar")]),
             new SqlSchemaObject("dbo", "usp_Purge", SqlSchemaObjectKind.Procedure, []),
         ]);
