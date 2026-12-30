@@ -14,3 +14,8 @@ Db.Products
     .Dump("Products over 50");
 
 Log.Information($"{Db.Orders.Count()} orders in the database.");
+
+// Badly laid out on purpose: Shift+Alt+F.
+foreach(var category in Db.Products.Select(p=>p.Category).Distinct().ToList()){
+Log.Information(category);Log.Debug("done");
+}

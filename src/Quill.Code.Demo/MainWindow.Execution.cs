@@ -2,10 +2,10 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Windows.Controls;
-using System.Windows.Data;
 using Quill.Code.CSharp.Compilation;
 using Quill.Code.Demo.Constants;
 using Quill.Code.Demo.Editing;
+using Quill.Code.Demo.Results;
 using Quill.Code.Execution;
 using Quill.Code.Scripting;
 
@@ -73,34 +73,11 @@ public partial class MainWindow
                 // A TextBlock: a plain-text header would take a "_" for an access key.
                 Header = new TextBlock { Text = string.Create(CultureInfo.InvariantCulture, $"{resultSet.Title} ({resultSet.Rows.Count})") },
                 Tag = DemoConstants.ResultTabTag,
-                Content = CreateGrid(resultSet),
+                Content = ResultGrid.Create(resultSet),
             });
         }
 
         MessagesBox.Text = string.Join(Environment.NewLine, logs.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.Timestamp:HH:mm:ss}  {l.Level,-11}  {l.Text}")));
         ResultTabs.SelectedItem = resultSets.Count > 0 ? ResultTabs.Items[0] : MessagesTab;
-    }
-
-    /// <summary>The cells of a result set are text, read by position.</summary>
-    private static DataGrid CreateGrid(QueryResultSet resultSet)
-    {
-        var grid = new DataGrid
-        {
-            AutoGenerateColumns = false,
-            IsReadOnly = true,
-            HeadersVisibility = DataGridHeadersVisibility.Column,
-            ItemsSource = resultSet.Rows,
-        };
-
-        for (var i = 0; i < resultSet.Columns.Count; i++)
-        {
-            grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = new TextBlock { Text = resultSet.Columns[i].Name },
-                Binding = new Binding(string.Create(CultureInfo.InvariantCulture, $"Cells[{i}]")),
-            });
-        }
-
-        return grid;
     }
 }

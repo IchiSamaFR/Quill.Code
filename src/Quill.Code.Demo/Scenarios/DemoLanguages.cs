@@ -16,6 +16,7 @@ internal static class DemoLanguages
             {
                 Provider = database.LinqProvider,
                 Schema = _ => Task.FromResult(database.Schema),
+                ScriptAssemblies = DemoScriptAssemblies.Resolver,
             });
         }
 

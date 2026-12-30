@@ -14,3 +14,6 @@ JOIN OrderLines l ON l.OrderId = o.Id
 WHERE o.Status <> 'Cancelled'
 GROUP BY c.City
 ORDER BY Total DESC;
+
+-- Badly laid out on purpose: Shift+Alt+F.
+select p.Category,count(*) as Products,avg(p.Price) as AveragePrice from Products p where p.Price>10 and p.Id<>-1 group by p.Category order by AveragePrice desc;

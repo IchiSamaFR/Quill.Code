@@ -10,3 +10,6 @@ ORDER BY c.name
 LIMIT 10;
 
 CALL get_customer_orders(@MaxRows);
+
+-- Badly laid out on purpose: Shift+Alt+F. The operator ~* and the E'...' string are kept.
+select c.name,E'it\'s '||c.city as label from customers c where c.name~*'^a' and c.email is not null;

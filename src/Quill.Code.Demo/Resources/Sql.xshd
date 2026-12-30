@@ -33,6 +33,10 @@
 			<End>\*/</End>
 		</Span>
 
+		<!-- Oracle q'[it's]' and PostgreSQL E'it\'s': before the regular string, which their inner quote would end -->
+		<Rule color="String">\bn?q'(?:\[.*?\]|\(.*?\)|\{.*?\}|&lt;.*?&gt;|([^\s\[({&lt;]).*?\1)'</Rule>
+		<Rule color="String">\be'(?:[^'\\]|\\.|'')*'?</Rule>
+
 		<!-- SQL string: '' is an escaped quote, so it is part of the string.
 		     The closing quote is optional so a string being typed is colored too. -->
 		<Rule color="String">'(?:[^']|'')*'?</Rule>

@@ -43,6 +43,20 @@ internal static class EditorText
 
     public static int GetCaretOffset(RichTextBox editor) => GetOffset(editor, editor.CaretPosition);
 
+    /// <summary>Index in <paramref name="formatted"/> of the same place as <paramref name="offset"/> in <paramref name="text"/>: only whitespace differs.</summary>
+    public static int MapOffset(string text, int offset, string formatted)
+    {
+        var remaining = text.AsSpan(0, offset).ToArray().Count(c => !char.IsWhiteSpace(c));
+        var index = 0;
+        while (remaining > 0 && index < formatted.Length)
+        {
+            if (!char.IsWhiteSpace(formatted[index++]))
+                remaining--;
+        }
+
+        return index;
+    }
+
     /// <summary>Document position at a text index.</summary>
     public static TextPointer GetPosition(RichTextBox editor, int offset)
     {

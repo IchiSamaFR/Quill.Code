@@ -35,13 +35,13 @@ Since the `Quill.` prefix is reserved on nuget.org, each `Quill.Code.X` project 
 
 ## Demo
 
-`src/Quill.Code.Demo` is a WPF (Windows) application that wires a plain RichTextBox to Quill: highlighting, completion (while typing, after a dot, Ctrl+Space), hover, diagnostics and execution (F5).
+`src/Quill.Code.Demo` is a WPF (Windows) application that wires a plain RichTextBox to Quill: highlighting, completion (while typing, after a dot, Ctrl+Space), hover, diagnostics, formatting (Shift+Alt+F) and execution (F5), sub-tables of `DumpTree()` included.
 
 ```
 dotnet run --project src/Quill.Code.Demo
 ```
 
-- **SQL · SQLite** and **LINQ · SQLite**: a fake "shop" database (customers, products, orders), a SQLite file recreated at each startup in the temporary folder; queries really run.
+- **SQL · SQLite** and **LINQ · SQLite**: a fake "shop" database (customers, products, orders), a SQLite file recreated at each startup in the temporary folder; queries really run. Two more LINQ samples show the `Dump` formats with the navigations, and an assembly declared by the script (`ScriptAssemblies`).
 - **SQL Server, MySQL, PostgreSQL, Oracle**: the same shop as a fictitious catalog (in-memory `SqlCatalog`), without connection or execution, to see each dialect at work (`[name]` / `` `name` `` / `"name"`, `@param` / `:param`, `TOP` / `LIMIT` / `FETCH FIRST`).
 
 It is outside `Quill.Code.slnx` (the CI builds on Linux): open `src/Quill.Code.Demo.slnx`.

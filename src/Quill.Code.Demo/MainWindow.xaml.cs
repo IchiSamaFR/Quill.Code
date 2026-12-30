@@ -15,7 +15,8 @@ namespace Quill.Code.Demo;
 
 /// <summary>
 /// Demo window: a RichTextBox wired to the Quill services (highlighting, completion, hover,
-/// diagnostics) for the chosen scenario. Execution is in MainWindow.Execution.cs.
+/// diagnostics) for the chosen scenario. Execution is in MainWindow.Execution.cs, formatting in
+/// MainWindow.Formatting.cs.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
         DataObject.AddPastingHandler(Editor, OnEditorPasting);
         ScenarioBox.SelectionChanged += (_, _) => SelectScenario();
         RunButton.Click += (_, _) => _ = RunAsync();
+        FormatButton.Click += (_, _) => _ = FormatAsync();
         StopButton.Click += (_, _) => _runCancellation?.Cancel();
         Deactivated += (_, _) => _completion.Close();
         Closing += (_, _) => _runCancellation?.Cancel();
@@ -101,18 +103,24 @@ public partial class MainWindow : Window
         _scenario = scenario;
         _syntax = GetSyntax(scenario.HighlightingResource);
         _service = DemoLanguages.Create(scenario, _database);
-        _completion.Close();
 
         RunButton.IsEnabled = scenario.CanRun && _database.Schema is not null;
         HintText.Text = scenario.CanRun
-            ? "SQLite database with fake data: Ctrl+Space completes, F5 runs the selection or the whole text."
-            : "Fictitious catalog, no connection: Ctrl+Space completes, hover describes, nothing runs.";
+            ? "SQLite database with fake data: Ctrl+Space completes, Shift+Alt+F formats, F5 runs the selection or the whole text."
+            : "Fictitious catalog, no connection: Ctrl+Space completes, Shift+Alt+F formats, hover describes, nothing runs.";
         HoverText.Text = string.Empty;
+        LoadText(DemoResources.Read(scenario.SampleResource), caret: 0);
+    }
 
+    /// <summary>Replaces the whole text, highlighted at once.</summary>
+    private void LoadText(string text, int caret)
+    {
+        _completion.Close();
         _isUpdating = true;
         try
         {
-            EditorText.SetText(Editor, DemoResources.Read(scenario.SampleResource));
+            EditorText.SetText(Editor, text);
+            Editor.CaretPosition = EditorText.GetPosition(Editor, caret);
         }
         finally
         {
@@ -120,8 +128,7 @@ public partial class MainWindow : Window
         }
 
         Highlight();
-        _diagnosticTimer.Stop();
-        _diagnosticTimer.Start();
+        Restart(_diagnosticTimer);
         Editor.Focus();
     }
 
@@ -154,6 +161,11 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             _ = RunAsync();
+        }
+        else if (e is { Key: Key.System, SystemKey: Key.F } && Keyboard.Modifiers == (ModifierKeys.Shift | ModifierKeys.Alt))
+        {
+            e.Handled = true;
+            _ = FormatAsync();
         }
         else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Shift)
         {

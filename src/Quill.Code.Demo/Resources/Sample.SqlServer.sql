@@ -9,3 +9,8 @@ ORDER BY c.Name;
 GO
 
 EXEC dbo.GetCustomerOrders @MaxRows;
+GO
+
+-- Badly laid out on purpose: Shift+Alt+F. The operators & and <> are kept, -1 stays a sign.
+select c.Id,c.Name from dbo.Customers c left join dbo.Orders o on o.CustomerId=c.Id where c.Id&4<>0 and o.Id<>-1 and c.City in (select City from dbo.Customers where Name like N'A%')
+GO

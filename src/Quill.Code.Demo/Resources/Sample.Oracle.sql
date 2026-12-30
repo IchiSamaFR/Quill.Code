@@ -9,3 +9,10 @@ ORDER BY c.NAME
 FETCH FIRST :MaxRows ROWS ONLY;
 
 CALL SHOP.GET_CUSTOMER_ORDERS(:MaxRows);
+
+-- Badly laid out on purpose: Shift+Alt+F. The q'[...]' string and the "/" ending the block are kept.
+begin
+update SHOP.CUSTOMERS set NAME=q'[it's]' where ID=1 and CITY='Lyon';
+end;
+/
+select o.STATUS,count(*) as TOTAL from SHOP.ORDERS o group by o.STATUS;

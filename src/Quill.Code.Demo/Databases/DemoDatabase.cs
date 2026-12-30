@@ -3,6 +3,7 @@ using System.IO;
 using Quill.Code.CSharp.Linq;
 using Quill.Code.CSharp.Linq.Sqlite;
 using Quill.Code.Demo.Constants;
+using Quill.Code.Demo.Scenarios;
 using Quill.Code.Execution;
 using Quill.Code.Scripting;
 using Quill.Code.Sql.Sqlite;
@@ -22,7 +23,7 @@ internal sealed class DemoDatabase
     {
         Folder = Path.Combine(Path.GetTempPath(), DemoConstants.DatabaseFolder);
         ConnectionString = $"Data Source={Path.Combine(Folder, DemoConstants.DatabaseFile)}";
-        LinqExecutor = new LinqQueryExecutor(LinqProvider);
+        LinqExecutor = new LinqQueryExecutor(LinqProvider, DemoScriptAssemblies.Resolver);
     }
 
     public string Folder { get; }
